@@ -392,27 +392,17 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
           };
 
           const corrKey = `${sp.id}-corr`;
-          const natKey = `${sp.id}-nat`;
-
           const isCorrPlaying = playingKey === corrKey;
-          const isNatPlaying = playingKey === natKey;
-
           const isCorrSaving = savingKey === corrKey;
-          const isNatSaving = savingKey === natKey;
-
           const isCorrSaved = savedKeys.has(corrKey) || existingSentences.has(current.corrected.trim().toLowerCase());
-          const isNatSaved = savedKeys.has(natKey) || existingSentences.has(current.native.trim().toLowerCase());
-
           const isCorrEditing = editingKey === corrKey;
-          const isNatEditing = editingKey === natKey;
 
           const cleanOrig = sp.original.trim().replace(/\s+/g, ' ');
           const cleanCorr = current.corrected.trim().replace(/\s+/g, ' ');
-          const cleanNat = current.native.trim().replace(/\s+/g, ' ');
 
-          // Are all versions identical (perfect sentence)?
-          const isAllIdentical = (cleanOrig === cleanCorr) && (cleanCorr === cleanNat);
+          // No changes needed when draft already matches the natural fixed sentence
           const isOriginalCorrect = (cleanOrig === cleanCorr);
+          const isAllIdentical = isOriginalCorrect && !sp.explanation;
 
           return (
             <div
@@ -445,7 +435,7 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
                 />
 
                 <div className="flex items-center space-x-1.5 shrink-0 pt-0.5">
-                  {(isCorrSaved || isNatSaved) && (
+                  {isCorrSaved && (
                     <span className="inline-flex items-center space-x-1 text-[10px] bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full font-semibold border border-emerald-300/60 dark:border-emerald-700/60">
                       <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                       <span>Anki 등록됨</span>
@@ -536,7 +526,7 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
                       ) : (
                         <BookmarkPlus className="w-3.5 h-3.5" />
                       )}
-                      <span>{isCorrSaving ? '처리 중' : isCorrSaved ? (noteIds[corrKey] ? '등록됨 ✓ (취소)' : '등록됨 ✓') : '⭐ Anki 등록'}</span>
+                      <span>{isCorrSaving ? '처리 중' : isCorrSaved ? (noteIds[corrKey] ? '등록됨 (취소)' : '등록됨') : 'Anki 등록'}</span>
                     </button>
                   </div>
                 </div>
@@ -633,108 +623,18 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
                         ) : (
                           <BookmarkPlus className="w-3.5 h-3.5" />
                         )}
-                        <span>{isCorrSaving ? '처리 중' : isCorrSaved ? (noteIds[corrKey] ? '등록됨 ✓ (취소)' : '등록됨 ✓') : '⭐ 교정본 Anki'}</span>
+                        <span>{isCorrSaving ? '처리 중' : isCorrSaved ? (noteIds[corrKey] ? '등록됨 (취소)' : '등록됨') : '교정본 Anki'}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Native Sentence (Level +1) (Interactive Token View + Pencil Inline Edit) */}
-                  {cleanCorr !== cleanNat && (
-                    <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-blue-50/40 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30">
-                      <div className="flex-1 space-y-1 min-w-0">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
-                            Native (Level +1)
-                          </span>
-                          <button
-                            onClick={() => setEditingKey(isNatEditing ? null : natKey)}
-                            className="text-blue-600/70 hover:text-blue-800 dark:text-blue-400/70 dark:hover:text-blue-200 p-0.5 rounded transition-colors"
-                            title="문장 직접 수정하기"
-                          >
-                            <Pencil className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-
-                        {isNatEditing ? (
-                          <textarea
-                            autoFocus
-                            rows={1}
-                            value={current.native}
-                            ref={(el) => {
-                              if (el) {
-                                el.style.height = 'auto';
-                                el.style.height = `${el.scrollHeight}px`;
-                              }
-                            }}
-                            onBlur={() => setEditingKey(null)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                setEditingKey(null);
-                              }
-                            }}
-                            onChange={(e) => {
-                              e.target.style.height = 'auto';
-                              e.target.style.height = `${e.target.scrollHeight}px`;
-                              handleFieldChange(sp.id, 'native', e.target.value);
-                            }}
-                            className="w-full bg-white dark:bg-[#1a1a1a] border border-blue-300 dark:border-blue-700 rounded-lg p-2 font-serif text-sm font-medium text-blue-950 dark:text-blue-100 outline-none resize-none overflow-hidden leading-relaxed break-words"
-                          />
-                        ) : (
-                          <div className="font-serif text-sm font-medium text-blue-950 dark:text-blue-100 leading-relaxed break-words">
-                            {renderInteractiveSentence(current.native, current.native)}
-                          </div>
-                        )}
-                        {current.nativeTranslation && (
-                          <div className="mt-1.5 text-xs text-stone-500 dark:text-stone-400 leading-relaxed break-words">
-                            {current.nativeTranslation}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center space-x-1.5 shrink-0 pt-0.5">
-                        <button
-                          onClick={() => handlePlayAudio(natKey, current.native)}
-                          className={`p-1.5 rounded-md text-xs transition-all ${
-                            isNatPlaying
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-white dark:bg-[#282828] text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                          }`}
-                          title="발음 듣기"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          onClick={() => handleDirectAddSentence(natKey, current.native, current.nativeTranslation)}
-                          disabled={isNatSaving}
-                          className={`flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-xs active:scale-95 border ${
-                            isNatSaved
-                              ? 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-700'
-                              : 'bg-blue-600 hover:bg-blue-700 text-white border-transparent'
-                          }`}
-                          title={isNatSaved ? (noteIds[natKey] ? '클릭하면 Anki에서 지웁니다' : '이미 Anki에 있음') : 'Anki 원어민 카드로 저장'}
-                        >
-                          {isNatSaving ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : isNatSaved ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <Sparkles className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isNatSaving ? '처리 중' : isNatSaved ? (noteIds[natKey] ? '등록됨 ✓ (취소)' : '등록됨 ✓') : '✨ 원어민 Anki'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Native / Revision Explanation & Nuance Note */}
+                  {/* Revision Explanation & Nuance Note */}
                   {sp.explanation && (
                     <div className="flex items-start space-x-2.5 text-xs text-stone-600 dark:text-stone-300 bg-amber-50/60 dark:bg-[#1e1c16] border border-amber-200/70 dark:border-amber-900/40 p-3 rounded-xl leading-relaxed">
                       <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <div className="flex-1 space-y-0.5 font-sans">
                         <span className="font-semibold text-amber-900 dark:text-amber-300 mr-1.5">
-                          💡 뉘앙스 & 수정 이유:
+                          수정 이유:
                         </span>
                         <span className="text-stone-700 dark:text-stone-300">
                           {sp.explanation}

@@ -692,14 +692,13 @@ class GeminiService:
 
         listing = "\n".join(f'{r["index"]}. {r["corrected"]}' for r in rows)
         prompt = f"""
-아래는 학습자 문장(교정본) 목록입니다. 문장 번호마다 다음을 JSON으로 주세요. 번호마다 정확히 하나씩, 번호를 바꾸거나 건너뛰거나 다른 문장의 내용을 섞지 마세요.
-- native: 그 문장 하나를 C1+ 수준의 자연스러운 원어민 영어로 다시 쓴 것 (의미 유지)
-- translation: 교정본 문장의 자연스러운 한국어 번역
-- native_translation: native의 자연스러운 한국어 번역
-- explanation: 교정본과 native의 핵심 차이 한국어 한 문장
-- vocab: native에서 배울 만한 단어·표현 최대 3개 (word, meaning(한국어), pos)
+아래는 학습자 문장(1차 문법 교정본) 목록입니다. 문장 번호마다 다음을 JSON으로 주세요. 번호마다 정확히 하나씩, 번호를 바꾸거나 건너뛰거나 다른 문장의 내용을 섞지 마세요.
+- corrected: 학습자의 의미·어휘 수준·어조를 유지하되, 문법 오류·단어 반복(예: house...rent a house)·번역투(예: make it advantageous for landlords)·부자연스러운 복수/연어까지 다듬어 **Anki에 그대로 넣어 외워도 좋은 자연스러운 원어민 표준 문장**으로 완성하세요. 과도한 C1+ 격식체 점프는 피하고, 이미 충분히 자연스러우면 그대로 두세요.
+- translation: 최종 corrected 문장의 자연스러운 한국어 번역
+- explanation: 초안에서 표현·문법을 다듬은 핵심 이유 한국어 한 문장 (고칠 게 없으면 빈 문자열 "")
+- vocab: corrected에서 배울 만한 단어·표현 최대 3개 (word, meaning(한국어), pos)
 
-{{"pairs": [{{"index": 1, "native": "...", "translation": "...", "native_translation": "...", "explanation": "...", "vocab": [{{"word": "...", "meaning": "...", "pos": "v"}}]}}]}}
+{{"pairs": [{{"index": 1, "corrected": "...", "translation": "...", "explanation": "...", "vocab": [{{"word": "...", "meaning": "...", "pos": "v"}}]}}]}}
 
 [문장별 다시 쓰기]
 {listing}
@@ -726,10 +725,10 @@ class GeminiService:
                 id=f"S{r['index']}",
                 index=r["index"],
                 original=r["original"],
-                corrected=r["corrected"],
-                native=p["native"].strip(),
+                corrected=p["corrected"].strip(),
+                native="",
                 translation=p["translation"].strip(),
-                native_translation=p["native_translation"].strip(),
+                native_translation="",
                 explanation=(p.get("explanation") or "").strip(),
                 vocab=[VocabItem(word=v.get("word", ""), meaning=v.get("meaning", ""), pos=v.get("pos", ""))
                        for v in (p.get("vocab") or [])[:3] if isinstance(v, dict) and v.get("word")],
@@ -738,7 +737,7 @@ class GeminiService:
 
     @staticmethod
     def _complete_pairs(data: dict, indexes: List[int]) -> Optional[dict]:
-        """index -> pair when every sentence has a native rewrite and both translations, else None."""
+        """index -> pair when every sentence has a natural corrected sentence and Korean translation, else None."""
         by_index = {}
         for p in data.get("pairs", []):
             try:
@@ -748,7 +747,7 @@ class GeminiService:
         for i in indexes:
             p = by_index.get(i)
             if not p or not all(isinstance(p.get(k), str) and p[k].strip()
-                                for k in ("native", "translation", "native_translation")):
+                                for k in ("corrected", "translation")):
                 return None
         return {i: by_index[i] for i in indexes}
 
