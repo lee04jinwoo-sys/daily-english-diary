@@ -1,4 +1,5 @@
 import React from 'react';
+import { PenLine, Columns2, BookOpen } from 'lucide-react';
 
 interface CompareTabsProps {
   activeTab: 'editor' | 'sentence' | 'native';
@@ -9,39 +10,50 @@ export const CompareTabs: React.FC<CompareTabsProps> = ({
   activeTab,
   onTabChange,
 }) => {
+  const tabClass = (isActive: boolean) =>
+    `h-8 inline-flex items-center space-x-1.5 px-3 rounded text-xs transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
+      isActive
+        ? 'bg-ss-surface text-ss-fg border border-ss-border-subtle font-semibold'
+        : 'border border-transparent text-ss-muted hover:text-ss-fg'
+    }`;
+
   return (
-    <div className="flex items-center space-x-1.5 p-1 bg-[#f0eee6] dark:bg-[#252525] rounded-xl border border-[#e5e3da] dark:border-[#333333]">
+    <div
+      role="tablist"
+      aria-label="에세이 보기 모드"
+      className="flex items-center space-x-1 p-0.5 bg-ss-chrome/70 rounded-md border border-ss-border-subtle"
+    >
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'editor'}
         onClick={() => onTabChange('editor')}
-        className={`px-3 py-1.5 rounded-lg text-xs transition-all whitespace-nowrap ${
-          activeTab === 'editor'
-            ? 'bg-white dark:bg-[#333333] text-[#222222] dark:text-[#f0f0f0] font-semibold shadow-xs'
-            : 'text-[#787774] dark:text-[#a0a0a0] hover:text-[#37352f] dark:hover:text-white'
-        }`}
+        className={tabClass(activeTab === 'editor')}
       >
-        ✍️ 작성 & 첨삭
+        <PenLine className="w-3.5 h-3.5 shrink-0" />
+        <span>작성 & 첨삭</span>
       </button>
 
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'sentence'}
         onClick={() => onTabChange('sentence')}
-        className={`px-3 py-1.5 rounded-lg text-xs transition-all whitespace-nowrap ${
-          activeTab === 'sentence'
-            ? 'bg-blue-600 dark:bg-blue-500 text-white font-semibold shadow-xs'
-            : 'text-[#787774] dark:text-[#a0a0a0] hover:text-blue-700 dark:hover:text-blue-300'
-        }`}
+        className={tabClass(activeTab === 'sentence')}
       >
-        ✨ 문장별 1:1 학습 & Anki
+        <Columns2 className="w-3.5 h-3.5 shrink-0" />
+        <span>문장별 1:1 학습 & Anki</span>
       </button>
 
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'native'}
         onClick={() => onTabChange('native')}
-        className={`px-3 py-1.5 rounded-lg text-xs transition-all whitespace-nowrap ${
-          activeTab === 'native'
-            ? 'bg-indigo-600 dark:bg-indigo-500 text-white font-semibold shadow-xs'
-            : 'text-[#787774] dark:text-[#a0a0a0] hover:text-indigo-700 dark:hover:text-indigo-300'
-        }`}
+        className={tabClass(activeTab === 'native')}
       >
-        📖 C1+ 업그레이드 버전
+        <BookOpen className="w-3.5 h-3.5 shrink-0" />
+        <span>C1+ 업그레이드 버전</span>
       </button>
     </div>
   );

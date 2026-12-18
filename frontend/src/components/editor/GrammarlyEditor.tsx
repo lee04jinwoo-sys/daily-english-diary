@@ -240,7 +240,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
         });
         if (res.success) {
           setSavedVocabIndexes((prev) => new Set(prev).add(idx));
-          onShowToast(res.duplicate ? '이미 Anki에 등록된 표현입니다.' : `'${normalizedWord}' Anki 단어 카드가 저장되었습니다! 🎉`);
+          onShowToast(res.duplicate ? '이미 Anki에 등록된 표현입니다.' : `'${normalizedWord}' Anki 단어 카드가 저장되었습니다.`);
         } else {
           onShowToast('서버 Anki에 연결되어 있지 않습니다 (상단 Anki 상태 확인)');
         }
@@ -277,7 +277,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
             <span
               key={idx}
               onClick={(e) => handleWordClickNative(clean, text, e)}
-              className="hover:bg-indigo-100 dark:hover:bg-indigo-900/60 hover:text-indigo-900 dark:hover:text-indigo-200 rounded-xs cursor-pointer transition-colors"
+              className="hover:bg-ss-accent-soft hover:text-ss-accent rounded-xs cursor-pointer transition-colors duration-150"
               title="단어 사전 & Anki 등록"
             >
               {token}
@@ -319,7 +319,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
       return (
         <div 
           onClick={() => setIsEditMode(true)}
-          className="text-stone-400 dark:text-stone-500 font-serif italic py-10 cursor-text"
+          className="text-ss-muted font-serif italic py-10 cursor-text"
         >
           아직 작성한 내용이 없습니다. 클릭하여 에세이를 써보세요.
         </div>
@@ -328,7 +328,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
     if (pendingSuggestions.length === 0) {
       return (
-        <div className="font-serif text-base text-[#2c2b28] dark:text-[#e4e4e4] leading-relaxed whitespace-pre-wrap">
+        <div className="font-serif text-base text-ss-fg leading-7 whitespace-pre-wrap">
           {content}
         </div>
       );
@@ -346,7 +346,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
     if (validSuggestions.length === 0) {
       return (
-        <div className="font-serif text-base text-[#2c2b28] dark:text-[#e4e4e4] leading-relaxed whitespace-pre-wrap">
+        <div className="font-serif text-base text-ss-fg leading-7 whitespace-pre-wrap">
           {content}
         </div>
       );
@@ -376,14 +376,14 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
       );
 
       let highlightClass = 'highlight-accuracy';
-      let activeRingClass = 'ring-2 ring-rose-500/80 ring-offset-1 dark:ring-offset-[#222222] bg-rose-100/70 dark:bg-rose-950/70';
+      let activeRingClass = 'ring-2 ring-rose-500/80 ring-offset-1 ring-offset-ss-surface bg-rose-100/70 dark:bg-rose-950/70';
 
       if (tier === 'idiom') {
         highlightClass = 'highlight-idiom';
-        activeRingClass = 'ring-2 ring-amber-500/80 ring-offset-1 dark:ring-offset-[#222222] bg-amber-100/70 dark:bg-amber-950/70';
+        activeRingClass = 'ring-2 ring-amber-500/80 ring-offset-1 ring-offset-ss-surface bg-amber-100/70 dark:bg-amber-950/70';
       } else if (tier === 'style') {
         highlightClass = 'highlight-style';
-        activeRingClass = 'ring-2 ring-sky-500/80 ring-offset-1 dark:ring-offset-[#222222] bg-sky-100/70 dark:bg-sky-950/70';
+        activeRingClass = 'ring-2 ring-sky-500/80 ring-offset-1 ring-offset-ss-surface bg-sky-100/70 dark:bg-sky-950/70';
       }
 
       elements.push(
@@ -417,16 +417,16 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
     }
 
     return (
-      <div className="font-serif text-base text-[#2c2b28] dark:text-[#e4e4e4] leading-relaxed whitespace-pre-wrap select-text">
+      <div className="font-serif text-base text-ss-fg leading-7 whitespace-pre-wrap select-text">
         {elements}
       </div>
     );
   };
 
   return (
-    <div className="flex-1 flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden transition-colors">
+    <div className="flex-1 flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden transition-colors duration-150">
       {/* Editor Top Bar: Tabs & Stats & Review Action - SOLID FLEX NO-WRAP */}
-      <div className="h-14 px-8 bg-[#fcfbf9] dark:bg-[#191919] border-b border-[#e9e8e4] dark:border-[#2f2f2f] flex items-center justify-between transition-colors shrink-0 z-10">
+      <div className="h-14 px-6 bg-ss-surface border-b border-ss-border-subtle flex items-center justify-between transition-colors duration-150 shrink-0 z-10">
         <CompareTabs
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -434,14 +434,14 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
         <div className="flex items-center space-x-3 shrink-0">
           <span
-            className={`flex items-center space-x-1 text-xs font-medium tabular-nums px-2 py-0.5 rounded-md border ${
+            className={`h-8 flex items-center space-x-1.5 text-xs font-medium tabular-nums whitespace-nowrap px-2.5 rounded-md border ${
               timer.isRunning
-                ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/60'
-                : 'text-[#787774] dark:text-[#999999] bg-transparent border-transparent'
+                ? 'text-ss-accent bg-ss-accent-soft border-ss-accent-border'
+                : 'text-ss-muted bg-transparent border-transparent'
             }`}
             title={`타자를 치는 동안만 잽니다. ${IDLE_LIMIT_MS / 60000}분 동안 입력이 없으면 멈추고, 다시 치면 이어서 잽니다.`}
           >
-            {timer.isRunning ? <Timer className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            {timer.isRunning ? <Timer className="w-3.5 h-3.5 shrink-0" /> : <Pause className="w-3.5 h-3.5 shrink-0" />}
             <span>{formatDuration(timer.seconds)}</span>
             {!timer.isRunning && (
               <span className="font-sans">
@@ -449,34 +449,36 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
               </span>
             )}
           </span>
-          <span className="text-xs text-[#787774] dark:text-[#999999] font-medium font-sans">
+          <span className="text-xs text-ss-muted font-medium font-sans tabular-nums whitespace-nowrap">
             {wordCount} words
           </span>
 
           {reviewResult && (
             <button
+              type="button"
               onClick={() => {
                 setActiveTab('editor');
                 setTimeout(() => document.getElementById('essay-feedback')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
               }}
-              className="flex items-center space-x-1.5 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-full text-xs font-semibold transition-colors"
+              className="h-8 flex items-center space-x-1.5 px-2.5 bg-ss-success-soft border border-ss-success-border text-ss-success hover:bg-ss-hover rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
               title="첨삭 당시 기준, 100단어당 필수 교정(명백한 오류) 수. 클릭하면 피드백으로 이동합니다."
             >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Sparkles className="w-3.5 h-3.5 text-ss-success shrink-0" />
               <span>필수 교정 {mustFixPer100} / 100단어</span>
-              <span className="text-emerald-600/70 dark:text-emerald-400/70">· 피드백 보기 ↓</span>
+              <span className="opacity-75">· 피드백 보기 ↓</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => {
               setIsEditMode(false);
               onReview();
             }}
             disabled={isReviewing || !content.trim()}
-            className="flex items-center space-x-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 dark:from-blue-500 dark:to-indigo-500 text-white text-xs font-semibold rounded-lg shadow-sm hover:shadow transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-8 flex items-center space-x-1.5 px-3.5 bg-ss-primary hover:bg-ss-primary-hover text-ss-primary-fg text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Sparkles className={`w-3.5 h-3.5 ${isReviewing ? 'animate-spin' : ''}`} />
+            <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isReviewing ? 'animate-spin' : ''}`} />
             <span>
               {isReviewing ? `AI 첨삭 중... (${REVIEW_PARTS.length - pendingParts.length}/${REVIEW_PARTS.length})` : 'AI 첨삭 받기'}
             </span>
@@ -488,29 +490,29 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
       {activeTab === 'editor' && (
         <div className="flex-1 flex overflow-hidden">
           {/* Left: Scrollable Paper Page Container */}
-          <div className="flex-1 overflow-y-auto px-10 py-6 max-w-3xl mx-auto w-full space-y-5 pb-20">
+          <div className="flex-1 overflow-y-auto px-8 py-6 max-w-3xl mx-auto w-full space-y-5 pb-20">
             <EssayPromptHeader essay={essay} onPromptChange={onPromptChange} onDateChange={onDateChange} previousErrors={previousErrors} />
 
             {/* Editor Canvas Box */}
-            <div className="w-full bg-white dark:bg-[#222222] rounded-2xl border border-[#e9e8e4] dark:border-[#333333] shadow-xs p-6 flex flex-col transition-colors">
+            <div className="w-full bg-ss-surface rounded-lg border border-ss-border p-6 flex flex-col transition-colors duration-150">
               {/* Header inside canvas: Mode indicator and Toggle */}
-              <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 dark:border-[#2d2d2d]">
-                <div className="text-xs font-medium text-stone-500 dark:text-stone-400 flex items-center space-x-1.5">
+              <div className="flex items-center justify-between pb-3 mb-4 border-b border-ss-border-subtle">
+                <div className="text-xs font-medium text-ss-muted flex items-center space-x-1.5">
                   {isEditMode ? (
                     <>
-                      <PenLine className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <PenLine className="w-3.5 h-3.5 text-ss-primary shrink-0" />
                       <span>직접 작성/수정 모드</span>
                     </>
                   ) : (
                     <div className="flex items-center space-x-3 flex-wrap gap-y-1">
                       <div className="flex items-center space-x-1.5">
-                        <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <Eye className="w-3.5 h-3.5 text-ss-primary shrink-0" />
                         <span>
                           인라인 첨삭 하이라이트 뷰 {pendingSuggestions.length > 0 && `(${pendingSuggestions.length}곳)`}
                         </span>
                       </div>
                       {pendingSuggestions.length > 0 && (
-                        <div className="hidden sm:flex items-center space-x-2.5 pl-2.5 border-l border-stone-200 dark:border-[#383838] text-[11px]">
+                        <div className="hidden sm:flex items-center space-x-2.5 pl-2.5 border-l border-ss-border text-[11px]">
                           <span className="inline-flex items-center space-x-1 text-rose-700 dark:text-rose-300">
                             <span className="w-2 h-2 rounded-full bg-rose-500"></span>
                             <span>필수 교정</span>
@@ -530,21 +532,22 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => setIsEditMode((prev) => !prev)}
-                  className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all border ${
+                  className={`h-8 flex items-center space-x-1.5 px-3 rounded-md text-xs font-semibold transition-colors duration-150 border whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
                     isEditMode
-                      ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                      : 'bg-stone-100 dark:bg-[#2c2c2c] text-stone-700 dark:text-stone-300 border-stone-200 dark:border-[#3a3a3a] hover:bg-stone-200 dark:hover:bg-[#383838]'
+                      ? 'bg-ss-accent-soft text-ss-accent border-ss-accent-border hover:bg-ss-hover'
+                      : 'bg-ss-chrome/60 text-ss-fg border-ss-border hover:bg-ss-hover'
                   }`}
                 >
                   {isEditMode ? (
                     <>
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
                       <span>첨삭 하이라이트 보기</span>
                     </>
                   ) : (
                     <>
-                      <PenLine className="w-3.5 h-3.5" />
+                      <PenLine className="w-3.5 h-3.5 shrink-0" />
                       <span>텍스트 직접 편집</span>
                     </>
                   )}
@@ -556,6 +559,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                 <textarea
                   ref={textareaRef}
                   value={content}
+                  aria-label="에세이 본문 편집기"
                   onChange={(e) => {
                     timer.markActivity();
                     onContentChange(e.target.value);
@@ -563,12 +567,12 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                   onKeyDown={handleTextareaKeyDown}
                   spellCheck={true}
                   placeholder="위 질문에 대한 내 입장을 영어로 써보세요. 분량은 자유입니다.&#10;&#10;다 쓰면 상단의 [AI 첨삭 받기]를 눌러 4대 기준 채점, 논증 피드백, 인라인 교정을 받으세요."
-                  className="w-full min-h-[280px] bg-transparent resize-none outline-none font-serif text-base text-[#2c2b28] dark:text-[#e4e4e4] leading-relaxed placeholder:text-stone-300 dark:placeholder:text-[#555555] placeholder:font-sans selection:bg-amber-100 dark:selection:bg-amber-900/60 overflow-hidden"
+                  className="w-full min-h-72 bg-transparent resize-none font-serif text-base text-ss-fg leading-7 placeholder:text-ss-muted placeholder:font-sans selection:bg-ss-warning-soft overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus/30"
                   autoFocus
                 />
               ) : (
                 <div 
-                  className="w-full min-h-[280px] cursor-text"
+                  className="w-full min-h-72 cursor-text"
                   onDoubleClick={() => setIsEditMode(true)}
                 >
                   {renderInteractiveDocument()}
@@ -583,13 +587,13 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
                 {/* Key Expressions Extracted */}
                 {reviewResult.key_expressions && reviewResult.key_expressions.length > 0 && (
-                  <div className="bg-white dark:bg-[#222222] rounded-xl border border-stone-200 dark:border-[#333333] p-5 shadow-xs">
-                    <div className="text-xs font-semibold text-[#37352f] dark:text-[#e0e0e0] flex items-center justify-between mb-3.5">
+                  <div className="bg-ss-surface rounded-lg border border-ss-border p-5">
+                    <div className="text-xs font-semibold text-ss-fg flex items-center justify-between mb-3.5">
                       <span className="flex items-center space-x-1.5">
-                        <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <BookOpen className="w-3.5 h-3.5 text-ss-primary shrink-0" />
                         <span>다음 에세이에 쓸 논증 표현 (Key Expressions)</span>
                       </span>
-                      <span className="text-[11px] text-[#787774] dark:text-[#999999]">
+                      <span className="text-[11px] text-ss-muted font-normal">
                         클릭하여 Anki 단어 카드에 등록
                       </span>
                     </div>
@@ -598,45 +602,47 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                       {reviewResult.key_expressions.map((k, idx) => (
                         <div
                           key={idx}
-                          className="bg-[#faf9f6] dark:bg-[#1a1a1a] border border-[#ebe9e1] dark:border-[#333333] hover:border-emerald-300 dark:hover:border-emerald-600/60 p-3 rounded-lg flex items-start justify-between group transition-all"
+                          className="bg-ss-bg border border-ss-border-subtle hover:border-ss-success-border p-3 rounded-md flex items-start justify-between group transition-colors duration-150"
                         >
                           <div className="space-y-1 pr-2">
-                            <div className="flex items-center space-x-2">
-                              <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-300 font-serif">
+                            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                              <span className="text-xs font-semibold text-ss-fg font-serif">
                                 {normalizeVocabPlaceholder(k.expression)}
                               </span>
                               {k.pos && (
-                                <span className="text-[10px] px-1.5 py-0.2 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/40 text-emerald-700 dark:text-emerald-400 rounded-xs font-mono">
+                                <span className="text-[10px] px-1.5 py-0.5 bg-ss-success-soft border border-ss-success-border text-ss-success rounded font-mono">
                                   {k.pos}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-stone-600 dark:text-stone-400 font-sans">
+                            <div className="text-[11px] text-ss-muted font-sans">
                               {k.meaning}
                             </div>
                             {k.synonyms && (
-                              <div className="text-[10px] text-stone-400 dark:text-stone-500">
+                              <div className="text-[10px] text-ss-muted">
                                 유의어: {k.synonyms}
                               </div>
                             )}
                             {k.example && (
-                              <div className="text-[10px] text-stone-400 dark:text-stone-500 italic">
+                              <div className="text-[10px] text-ss-muted italic">
                                 "{k.example}"
                               </div>
                             )}
                           </div>
                           <button
+                            type="button"
                             onClick={() => handleDirectAddVocab(k, idx)}
                             disabled={savingVocabIndex === idx}
-                            className={`p-1.5 rounded-lg text-xs font-medium transition-all shrink-0 flex items-center space-x-1 border ${
+                            aria-label={savedVocabIndexes.has(idx) ? `${k.expression} 이미 Anki에 있음` : `${k.expression} Anki 단어장에 저장`}
+                            className={`p-1.5 rounded-md text-xs font-medium transition-colors duration-150 shrink-0 flex items-center space-x-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
                               savedVocabIndexes.has(idx)
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                                : 'bg-white dark:bg-[#252525] text-stone-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border-stone-200 dark:border-[#383838]'
+                                ? 'bg-ss-success-soft text-ss-success border-ss-success-border'
+                                : 'bg-ss-surface text-ss-muted hover:text-ss-success hover:bg-ss-success-soft border-ss-border'
                             }`}
                             title={savedVocabIndexes.has(idx) ? '이미 Anki에 있음' : 'Anki 단어장에 원클릭 저장'}
                           >
                             {savingVocabIndex === idx ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-ss-success" />
                             ) : savedVocabIndexes.has(idx) ? (
                               <Check className="w-3.5 h-3.5" />
                             ) : (
@@ -655,11 +661,11 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
           {/* Right: Grammarly Suggestions Side Panel with Pending / Applied Tabs */}
           <div 
             ref={suggestionListRef}
-            className="w-96 border-l border-[#e9e8e4] dark:border-[#2a2a2a] bg-[#f7f6f3]/60 dark:bg-[#1c1c1c]/90 overflow-y-auto p-4 flex flex-col space-y-3 transition-colors"
+            className="w-96 border-l border-ss-border-subtle bg-ss-chrome/35 overflow-y-auto p-4 flex flex-col space-y-3 transition-colors duration-150"
           >
-            <div className="pb-2 border-b border-[#e9e8e4] dark:border-[#2f2f2f]">
-              <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">교정 기록 ({suggestions.length})</div>
-              <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+            <div className="pb-2 border-b border-ss-border-subtle">
+              <div className="text-xs font-semibold text-ss-fg tabular-nums">교정 기록 ({suggestions.length})</div>
+              <div className="text-[11px] text-ss-muted mt-0.5">
                 원문은 그대로 남습니다. 고쳐 쓰기에서 직접 다시 써 보세요.
               </div>
               {reviewResult && (
@@ -678,9 +684,9 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
             </div>
 
             {suggestions.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-stone-400 dark:text-stone-500 space-y-2">
-                <CheckCircle className="w-8 h-8 text-emerald-500/80 dark:text-emerald-400/80" />
-                <div className="text-xs font-medium text-stone-600 dark:text-stone-300">
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-ss-muted space-y-2">
+                <CheckCircle className="w-8 h-8 text-ss-success opacity-80" />
+                <div className="text-xs font-medium text-ss-fg">
                   {pendingParts.includes('corrections')
                     ? '문장별로 교정을 찾고 검증하는 중입니다...'
                     : reviewResult ? '교정할 부분이 없습니다.' : '에세이 작성 후 [AI 첨삭 받기]를 눌러보세요.'}
@@ -713,16 +719,17 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
         <div className="flex-1 overflow-y-auto px-10 py-6 max-w-4xl mx-auto w-full">
           {pairsState === 'error' && reviewResult ? (
             <div className="flex flex-col items-center justify-center py-24 space-y-3">
-              <div className="text-xs text-red-600 dark:text-red-400">문장별 대조를 만들지 못했습니다.</div>
+              <div className="text-xs text-ss-danger">문장별 대조를 만들지 못했습니다.</div>
               <button
+                type="button"
                 onClick={() => setPairsState('idle')}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-stone-200 dark:border-[#3a3a3a] text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-[#2c2c2c]"
+                className="h-8 px-3 text-xs font-semibold rounded-md border border-ss-border text-ss-fg hover:bg-ss-hover transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
               >
                 다시 시도
               </button>
             </div>
           ) : pairsState === 'loading' ? (
-            <div className="flex flex-col items-center justify-center py-24 text-stone-400 dark:text-stone-500 space-y-3">
+            <div className="flex flex-col items-center justify-center py-24 text-ss-muted space-y-3">
               <Loader2 className="w-6 h-6 animate-spin" />
               <div className="text-xs">문장별 대조를 만드는 중입니다 (처음 한 번만)...</div>
             </div>
@@ -751,25 +758,27 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
             />
           )}
 
-          <div className="bg-white dark:bg-[#222222] rounded-2xl border border-indigo-100 dark:border-indigo-900/40 p-8 shadow-xs space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-indigo-50 dark:border-indigo-900/30">
+          <div className="bg-ss-surface rounded-lg border border-ss-border p-8 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-ss-border-subtle">
               <div>
-                <h3 className="text-base font-bold text-indigo-950 dark:text-indigo-200 flex items-center space-x-2">
-                  <span>📖 C1+ Upgraded Version (같은 논지, 한 단계 위)</span>
+                <h3 className="text-base font-bold text-ss-fg flex items-center space-x-2">
+                  <BookOpen className="w-4 h-4 text-ss-accent shrink-0" />
+                  <span>C1+ Upgraded Version (같은 논지, 한 단계 위)</span>
                 </h3>
-                <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-0.5">
+                <p className="text-xs text-ss-muted mt-0.5">
                   단어를 클릭하면 팝업 사전이 뜨며, 버튼 클릭 시 Anki로 즉시 저장됩니다.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => handleCopy(reviewResult?.upgraded_text || '', 'native')}
-                className="flex items-center space-x-1 text-xs text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 px-3 py-1.5 rounded-lg transition-colors"
+                className="h-8 flex items-center space-x-1.5 text-xs font-medium text-ss-accent hover:bg-ss-accent-soft border border-ss-accent-border px-3 rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
               >
-                {copied === 'native' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied === 'native' ? <Check className="w-3.5 h-3.5 text-ss-success shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                 <span>{copied === 'native' ? '복사됨' : '본문 복사'}</span>
               </button>
             </div>
-            <div className="font-serif text-base text-[#2c2b28] dark:text-[#e8e8e8] leading-relaxed whitespace-pre-wrap selection:bg-indigo-100 dark:selection:bg-indigo-900">
+            <div className="font-serif text-base text-ss-fg leading-7 whitespace-pre-wrap selection:bg-ss-accent-soft">
               {reviewResult?.upgraded_text
                 ? renderInteractiveNativeText(reviewResult.upgraded_text)
                 : '아직 업그레이드 버전이 없습니다. [AI 첨삭 받기]를 먼저 실행해주세요.'}

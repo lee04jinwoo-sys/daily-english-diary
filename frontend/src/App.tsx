@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { api } from './api/client';
 import {
   Essay,
@@ -284,7 +285,7 @@ export function App() {
       const updated = await api.toggleEssayComplete(targetId);
       if (currentEssay?.id === targetId) setCurrentEssay(updated);
       setEssays((prev) => prev.map((e) => (e.id === targetId ? { ...e, is_completed: updated.is_completed } : e)));
-      showToast(updated.is_completed ? '학습 완료로 표시되었습니다! 🎉' : '학습 완료가 해제되었습니다.');
+      showToast(updated.is_completed ? '학습 완료로 표시되었습니다.' : '학습 완료가 해제되었습니다.');
     } catch (e: any) {
       showToast(`완료 상태 변경 실패: ${e.message}`);
     }
@@ -305,11 +306,15 @@ export function App() {
     : null;
 
   return (
-    <div className="min-h-screen bg-[#fcfbf9] dark:bg-[#191919] text-[#37352f] dark:text-[#e6e6e6] flex flex-col font-sans transition-colors duration-200">
+    <div className="min-h-screen bg-ss-bg text-ss-fg flex flex-col font-sans transition-colors duration-150">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed top-16 right-8 z-50 bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg animate-in fade-in slide-in-from-top-2 duration-150 flex items-center space-x-2">
-          <span>✨</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 right-8 z-50 bg-ss-fg text-ss-surface border border-ss-border text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm flex items-center space-x-2"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}

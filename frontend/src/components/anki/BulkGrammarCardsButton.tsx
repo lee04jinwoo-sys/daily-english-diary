@@ -40,8 +40,8 @@ export const BulkGrammarCardsButton: React.FC<BulkGrammarCardsButtonProps> = ({
   if (total === 0) {
     if (plan.registered.length === 0) return null;
     return (
-      <div className="mt-2 flex items-center space-x-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300" title="이 에세이의 문법 교정은 모두 Anki 카드로 등록되어 있습니다">
-        <Check className="w-3.5 h-3.5" />
+      <div className="mt-2 flex items-center space-x-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-ss-success tabular-nums" title="이 에세이의 문법 교정은 모두 Anki 카드로 등록되어 있습니다">
+        <Check className="w-3.5 h-3.5 shrink-0" />
         <span>문법 카드 등록 완료 ({plan.registered.length})</span>
       </div>
     );
@@ -123,18 +123,20 @@ export const BulkGrammarCardsButton: React.FC<BulkGrammarCardsButtonProps> = ({
   return (
     <div className="mt-2 flex items-center space-x-2">
       <button
+        type="button"
         onClick={run}
         disabled={busy || disabled || !ankiConnected}
         title={ankiConnected ? '이 에세이의 문법 교정마다 10~18단어 새 원어민 예문으로 Anki 문법 카드 등록' : 'Anki 연결 안 됨'}
-        className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-violet-200 dark:border-violet-800/60 text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 hover:bg-violet-100 dark:hover:bg-violet-950/70 disabled:opacity-50 transition-colors"
+        className="h-8 flex items-center space-x-1.5 px-2.5 rounded-md text-[11px] font-semibold border border-ss-accent-border text-ss-accent bg-ss-accent-soft hover:bg-ss-hover disabled:opacity-50 transition-colors duration-150 whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
       >
-        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />}
         <span>{label}</span>
       </button>
       {phase?.kind === 'adding' && (
         <button
+          type="button"
           onClick={() => { stopRef.current = true; }}
-          className="text-[11px] text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 underline"
+          className="text-[11px] text-ss-muted hover:text-ss-fg underline rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
         >
           중단
         </button>

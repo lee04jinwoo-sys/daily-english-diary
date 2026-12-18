@@ -9,6 +9,7 @@ import {
   BarChart3, 
   BookOpen, 
   Flame,
+  PenLine,
   Sun,
   Moon,
   Monitor
@@ -69,76 +70,84 @@ export const Header: React.FC<HeaderProps> = ({
       : { label: '터널 끊김', title: '오라클 서버로 가는 SSH 터널(Projects/infra/anki_tunnel)에 연결할 수 없습니다. 클릭해서 다시 확인' };
 
   return (
-    <header className="h-14 border-b border-[#e9e8e4] dark:border-[#2f2f2f] bg-[#faf9f6]/95 dark:bg-[#1c1c1c]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 transition-colors">
+    <header className="h-14 border-b border-ss-border-subtle bg-ss-surface/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 transition-colors duration-150">
       {/* Left: Brand & Navigation */}
       <div className="flex items-center space-x-4 sm:space-x-6 min-w-0">
-        <div className="flex items-center space-x-2 cursor-pointer shrink-0" onClick={() => onViewChange('editor')}>
-          <span className="text-xl">✍️</span>
-          <span className="font-serif font-semibold text-lg text-[#37352f] dark:text-[#f0f0f0] tracking-tight">
+        <button
+          type="button"
+          onClick={() => onViewChange('editor')}
+          className="flex items-center space-x-2 shrink-0 rounded-md px-1 py-1 text-left transition-colors duration-150 hover:bg-ss-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
+        >
+          <PenLine className="w-4 h-4 text-ss-primary shrink-0" />
+          <span className="font-serif font-semibold text-base text-ss-fg tracking-tight whitespace-nowrap">
             Daily English Essay
           </span>
-        </div>
+        </button>
 
         {/* View Tabs */}
-        <div className="flex items-center bg-[#efeee9] dark:bg-[#282828] p-0.5 rounded-lg text-xs font-medium text-[#787774] dark:text-[#a0a0a0] shrink-0">
+        <nav aria-label="주요 화면" className="flex items-center bg-ss-chrome/70 border border-ss-border-subtle p-0.5 rounded-md text-xs font-medium text-ss-muted shrink-0">
           <button
+            type="button"
             onClick={() => onViewChange('editor')}
-            className={`flex items-center space-x-1 px-3 py-1.5 rounded-md transition-all ${
+            className={`h-8 flex items-center space-x-1.5 px-3 rounded text-xs whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
               activeView === 'editor' || activeView === 'topic'
-                ? 'bg-white dark:bg-[#383838] text-[#37352f] dark:text-white shadow-xs font-semibold'
-                : 'hover:text-[#37352f] dark:hover:text-white'
+                ? 'bg-ss-surface text-ss-fg border border-ss-border-subtle font-semibold'
+                : 'border border-transparent hover:text-ss-fg'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5" />
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span>에세이</span>
           </button>
           <button
+            type="button"
             onClick={() => onViewChange('calendar')}
-            className={`flex items-center space-x-1 px-3 py-1.5 rounded-md transition-all ${
+            className={`h-8 flex items-center space-x-1.5 px-3 rounded text-xs whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
               activeView === 'calendar'
-                ? 'bg-white dark:bg-[#383838] text-[#37352f] dark:text-white shadow-xs font-semibold'
-                : 'hover:text-[#37352f] dark:hover:text-white'
+                ? 'bg-ss-surface text-ss-fg border border-ss-border-subtle font-semibold'
+                : 'border border-transparent hover:text-ss-fg'
             }`}
           >
-            <CalendarIcon className="w-3.5 h-3.5" />
+            <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
             <span>캘린더 & 스트릭</span>
           </button>
           <button
+            type="button"
             onClick={() => onViewChange('stats')}
-            className={`flex items-center space-x-1 px-3 py-1.5 rounded-md transition-all ${
+            className={`h-8 flex items-center space-x-1.5 px-3 rounded text-xs whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
               activeView === 'stats'
-                ? 'bg-white dark:bg-[#383838] text-[#37352f] dark:text-white shadow-xs font-semibold'
-                : 'hover:text-[#37352f] dark:hover:text-white'
+                ? 'bg-ss-surface text-ss-fg border border-ss-border-subtle font-semibold'
+                : 'border border-transparent hover:text-ss-fg'
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5" />
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
             <span>학습 분석</span>
           </button>
-        </div>
+        </nav>
       </div>
 
       {/* Right: Streak, Auto-save, Anki, Dark Mode Toggle, New Essay */}
-      <div className="flex items-center space-x-2.5 sm:space-x-3.5 shrink-0">
+      <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0">
         {/* Streak Counter */}
-        <div 
-          className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
+        <button
+          type="button"
+          className="h-8 flex items-center space-x-1.5 px-2.5 rounded-md bg-ss-warning-soft border border-ss-warning-border text-ss-warning text-xs font-semibold cursor-pointer hover:bg-ss-hover transition-colors duration-150 whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
           onClick={() => onViewChange('calendar')}
           title="연속 작성 스트릭"
         >
-          <Flame className="w-4 h-4 text-amber-500 fill-amber-500 animate-pulse" />
+          <Flame className="w-3.5 h-3.5 text-ss-warning shrink-0" />
           <span>{streak}일 연속</span>
-        </div>
+        </button>
 
         {/* Auto-save status */}
-        <div className="flex items-center space-x-1 text-xs text-[#787774] dark:text-[#999999] min-w-[70px]">
+        <div className="flex items-center space-x-1 text-xs text-ss-muted min-w-16 whitespace-nowrap">
           {isSaving ? (
-            <span className="flex items-center space-x-1 text-amber-600 dark:text-amber-400">
-              <RefreshCw className="w-3 h-3 animate-spin" />
+            <span className="flex items-center space-x-1 text-ss-warning">
+              <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
               <span>저장 중..</span>
             </span>
           ) : (
-            <span className="flex items-center space-x-1 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-3 h-3" />
+            <span className="flex items-center space-x-1 text-ss-success">
+              <CheckCircle2 className="w-3 h-3 shrink-0" />
               <span>저장됨</span>
             </span>
           )}
@@ -147,16 +156,17 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Essay Completion Toggle */}
         {onToggleComplete && (
           <button
+            type="button"
             onClick={onToggleComplete}
-            className={`flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-all border shadow-xs ${
+            className={`h-8 flex items-center space-x-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors duration-150 border whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
               isCompleted
-                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                : 'bg-white dark:bg-[#252525] text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-700 border-stone-200 dark:border-stone-700'
+                ? 'bg-ss-success-soft text-ss-success border-ss-success-border'
+                : 'bg-ss-surface text-ss-muted hover:text-ss-fg hover:bg-ss-hover border-ss-border'
             }`}
             title={isCompleted ? '학습 완료 해제' : '이 에세이 학습 완료로 표시'}
           >
-            <CheckCircle2 className={`w-3.5 h-3.5 ${isCompleted ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400 dark:text-stone-500'}`} />
-            <span>{isCompleted ? '학습 완료됨 ✓' : '학습 완료'}</span>
+            <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isCompleted ? 'text-ss-success' : 'text-ss-muted'}`} />
+            <span>{isCompleted ? '학습 완료됨' : '학습 완료'}</span>
           </button>
         )}
 
@@ -164,20 +174,21 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center space-x-1.5">
           {ankiStatus?.connected ? (
             <div 
-              className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-300 text-xs font-medium cursor-default"
+              className="h-8 flex items-center space-x-1.5 px-2.5 rounded-md bg-ss-surface border border-ss-border-subtle text-ss-fg text-xs font-medium cursor-default whitespace-nowrap"
               title="AnkiConnect 연결됨 (문장/단어 카드 추가 가능)"
             >
-              <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+              <span className="w-2 h-2 rounded-full bg-ss-success shrink-0"></span>
               <span>Anki 연동됨</span>
             </div>
           ) : (
             <button
+              type="button"
               onClick={handleRecheckAnki}
               disabled={isCheckingAnki}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded-full bg-stone-100 dark:bg-[#2c2c2c] hover:bg-stone-200 dark:hover:bg-[#383838] border border-stone-300 dark:border-[#444444] text-stone-700 dark:text-stone-300 text-xs font-medium transition-colors"
+              className="h-8 flex items-center space-x-1.5 px-2.5 rounded-md bg-ss-chrome/60 hover:bg-ss-hover border border-ss-border text-ss-muted hover:text-ss-fg text-xs font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus disabled:opacity-50"
               title={ankiDownText.title}
             >
-              <Zap className={`w-3 h-3 text-stone-500 dark:text-stone-400 ${isCheckingAnki ? 'animate-spin' : ''}`} />
+              <Zap className={`w-3 h-3 text-ss-muted shrink-0 ${isCheckingAnki ? 'animate-spin' : ''}`} />
               <span>{isCheckingAnki ? '확인 중...' : ankiDownText.label}</span>
             </button>
           )}
@@ -187,25 +198,26 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={onCycleTheme}
-          className="p-1.5 rounded-lg bg-[#efeee9] dark:bg-[#2a2a2a] hover:bg-[#e2e1db] dark:hover:bg-[#383838] text-stone-700 dark:text-amber-300 border border-[#e2e1db] dark:border-[#3a3a3a] transition-all shadow-xs shrink-0 cursor-pointer"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-md bg-ss-chrome/60 hover:bg-ss-hover text-ss-fg border border-ss-border-subtle transition-colors duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
           title={THEME_TITLES[themePref]}
           aria-label={THEME_TITLES[themePref]}
         >
           {themePref === 'system' ? (
-            <Monitor className={`w-4 h-4 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`} />
+            <Monitor className="w-4 h-4 text-ss-fg" />
           ) : isDarkMode ? (
-            <Moon className="w-4 h-4 text-amber-300" />
+            <Moon className="w-4 h-4 text-ss-warning" />
           ) : (
-            <Sun className="w-4 h-4 text-amber-500 fill-amber-500/20" />
+            <Sun className="w-4 h-4 text-ss-warning" />
           )}
         </button>
 
         {/* New Essay Button */}
         <button
+          type="button"
           onClick={onNewEssay}
-          className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#2c2b28] hover:bg-[#1c1b18] dark:bg-[#e6e6e6] dark:hover:bg-white dark:text-[#191919] text-white text-xs font-medium rounded-lg shadow-xs transition-all active:scale-95"
+          className="h-8 flex items-center space-x-1.5 px-3 bg-ss-primary hover:bg-ss-primary-hover text-ss-primary-fg text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus focus-visible:ring-offset-1"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3.5 h-3.5 shrink-0" />
           <span>새 에세이</span>
         </button>
       </div>
