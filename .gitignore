@@ -32,3 +32,8 @@ data/*.json
 # Review comparison runs and call metrics (contain essay text)
 data/eval/
 data/review_metrics.jsonl
+
+# External agent skill copies
+.agents/skills/styleseed/
+.claude/skills/styleseed/
+skills-lock.json
