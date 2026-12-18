@@ -1,0 +1,27 @@
+# StyleSeed — Design Lock
+<!-- Selections persist here. This file cannot waive StyleSeed core invariants. -->
+- App domain: education
+- Surface: desktop-web
+- Surface adapter: product-ui
+- Page type: detail
+- Output grammar: editorial-reading
+- Grammar path: built-in:engine/RULESETS.md
+- Grammar fallback: editorial-reading
+- Reference confidence: n/a
+- Brand recipe: creative-professional
+- Palette recipe: editorial-ink
+- Key color: #8F2C21
+- Palette character: calm
+- Palette mode: light
+- Palette harmony: auto
+- Surface temperature: warm
+- Aesthetic profile: none
+- Skin: custom
+- Font: Inter, Lora
+- Radius: soft
+- Elevation: light=tonal grouping + hairline border · dark=tonal ramp + hairline
+- Density: comfortable
+- Motion: Silk restrained
+- Imagery/data role: essay prose and verifiable review evidence first; charts only in stats view
+- Signature move: focused writing canvas with restrained utility chrome and 3-tier inline correction highlights
+- Locked: 2026-12-17
