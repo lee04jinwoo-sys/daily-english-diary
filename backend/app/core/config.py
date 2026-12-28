@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
@@ -35,7 +35,11 @@ class Settings(BaseModel):
     ANKI_URL: str = Field(default_factory=lambda: os.getenv("ANKI_URL", "http://127.0.0.1:18765"))
     # Anki Manager's central card gateway: all cards are created through it so its rules apply.
     ANKI_GATEWAY_URL: str = Field(default_factory=lambda: os.getenv("ANKI_GATEWAY_URL", "http://127.0.0.1:8011"))
-    HOST: str = Field(default_factory=lambda: os.getenv("HOST", "0.0.0.0"))
+    # This machine only; HOST=0.0.0.0 opens it to the network (then add the name used to ALLOWED_HOSTS).
+    HOST: str = Field(default_factory=lambda: os.getenv("HOST", "127.0.0.1"))
+    # Names this app may be opened under, comma separated; requests under any other name are refused.
+    ALLOWED_HOSTS: List[str] = Field(default_factory=lambda: [
+        h.strip() for h in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()])
     PORT: int = Field(default_factory=lambda: int(os.getenv("PORT", "8000")))
     DATABASE_PATH: Path = Field(default_factory=lambda: Path(os.getenv("ESSAY_DB_PATH") or DB_PATH))
     GEMINI_MODEL: str = Field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.8-flash"))

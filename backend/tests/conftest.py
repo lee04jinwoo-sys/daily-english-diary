@@ -23,7 +23,7 @@ async def fresh_db(tmp_path, monkeypatch):
 
 @pytest.fixture
 async def client(fresh_db):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as ac:
         yield ac
 
 

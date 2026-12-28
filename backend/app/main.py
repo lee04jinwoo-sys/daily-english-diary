@@ -2,9 +2,10 @@ import logging
 import os
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from urllib.parse import urlsplit
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.api.routers import essays, topics, review, anki, stats, dict as dict_router
@@ -23,21 +24,27 @@ async def lifespan(app: FastAPI):
     yield
     logger.info("Shutting down Daily English Essay backend...")
 
+def own_pages_only(request: Request) -> None:
+    """There is no login, so a change is accepted only from this app's own pages (or a client that is no browser).
+    A browser names the page a request comes from in Origin; pages of other sites are refused."""
+    origin = request.headers.get("origin")
+    if origin is None or request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    if urlsplit(origin).hostname not in settings.ALLOWED_HOSTS:
+        raise HTTPException(status_code=403, detail="다른 사이트에서 온 요청은 받지 않습니다.")
+
+
 app = FastAPI(
     title="Daily English Essay API",
     description="Argumentative essay practice with AI review, inline feedback and Anki export",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    dependencies=[Depends(own_pages_only)],
 )
 
-# CORS configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS headers: the pages come from this server (or Vite's proxy), so no other site needs to read the API.
+# Checking the Host header stops a foreign domain name that was pointed at this machine.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
 
 # Include Routers
 app.include_router(essays.router)
