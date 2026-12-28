@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { CardType, AnkiStatus } from '../../types/essay';
 import { api } from '../../api/client';
 import { X, BookmarkPlus, Volume2, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -43,7 +43,10 @@ export const AnkiCardModal: React.FC<AnkiCardModalProps> = ({
     }
   }, [isOpen, initialText, initialCardType]);
 
+  // Only the newest preview may fill the form: a late answer for a card that was closed is not this card's.
+  const previewRequestRef = useRef(0);
   const loadPreview = async (type: CardType, text: string, ctx: string) => {
+    const request = ++previewRequestRef.current;
     setIsLoadingPreview(true);
     setErrorMsg(null);
     try {
@@ -52,15 +55,17 @@ export const AnkiCardModal: React.FC<AnkiCardModalProps> = ({
         text,
         context: ctx,
       });
+      if (request !== previewRequestRef.current) return;
 
       setDeckName(res.deck_name);
       setFront(res.front || text);
       setMeaning(res.meaning || '');
       setPos(res.pos || '');
     } catch (err: any) {
+      if (request !== previewRequestRef.current) return;
       setErrorMsg(`AI 카드 정보 자동완성 중 오류: ${err.message}`);
     } finally {
-      setIsLoadingPreview(false);
+      if (request === previewRequestRef.current) setIsLoadingPreview(false);
     }
   };
 

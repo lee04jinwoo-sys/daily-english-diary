@@ -140,3 +140,13 @@ def test_gateway_refusal_reason_is_shown(fake_anki, monkeypatch):
     monkeypatch.setattr(anki_module.requests, "post", lambda url, json, timeout: Resp())
     res = anki_service.add_grammar_card(GrammarCardRequest(sentence="The cat saw the dog.", answer="the", mistake="a"))
     assert not res.success and "2번 나옵니다" in res.error
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("something", "something"), ("Doing", "Doing"), ("someone", "someone"),   # the word itself was looked up
+    ("spring something on somebody", "spring A on B"), ("be used to doing", "be used to V-ing"),
+    ("sth", "A"),                                                               # only ever a placeholder
+])
+def test_a_placeholder_word_on_its_own_stays_a_word(text, expected):
+    from app.services.gemini_service import normalize_vocab_placeholders
+    assert normalize_vocab_placeholders(text) == expected

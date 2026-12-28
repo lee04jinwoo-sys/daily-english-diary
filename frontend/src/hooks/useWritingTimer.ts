@@ -9,12 +9,22 @@ const PERSIST_EVERY_S = 30;
  * Active writing time for one essay.
  * Starts on the first keystroke, keeps running while the last keystroke is within IDLE_LIMIT_MS,
  * and resumes on the next keystroke. The server keeps the max value, so a stale save is harmless.
+ *
+ * `savedSeconds` is what the server had when the essay was loaded, `initialSeconds` where this window's count
+ * stands (it can be ahead); `onSeconds` reports every new value so that the count survives leaving the editor.
  */
-export function useWritingTimer(essayId: string, initialSeconds: number) {
+export function useWritingTimer(
+  essayId: string,
+  savedSeconds: number,
+  initialSeconds: number = savedSeconds,
+  onSeconds?: (essayId: string, seconds: number) => void,
+) {
+  const onSecondsRef = useRef(onSeconds);
+  onSecondsRef.current = onSeconds;
   const [seconds, setSeconds] = useState(initialSeconds);
   const [isRunning, setIsRunning] = useState(false);
   const secondsRef = useRef(initialSeconds);
-  const savedRef = useRef(initialSeconds);
+  const savedRef = useRef(savedSeconds);
   const lastInputAtRef = useRef(0);
   const runningRef = useRef(false);
 
@@ -43,6 +53,7 @@ export function useWritingTimer(essayId: string, initialSeconds: number) {
       if (active) {
         secondsRef.current += 1;
         setSeconds(secondsRef.current);
+        onSecondsRef.current?.(essayId, secondsRef.current);
         if (secondsRef.current - savedRef.current >= PERSIST_EVERY_S) persist();
       } else if (runningRef.current) {
         runningRef.current = false; // just went idle: stop and save what we have
@@ -58,7 +69,7 @@ export function useWritingTimer(essayId: string, initialSeconds: number) {
       window.removeEventListener('beforeunload', onUnload);
       persist(true); // switching essays or closing the editor
     };
-  }, [persist]);
+  }, [persist, essayId]);
 
   return { seconds, isRunning, hasStarted: lastInputAtRef.current > 0 || seconds > 0, markActivity };
 }

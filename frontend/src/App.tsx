@@ -21,6 +21,7 @@ import { GrammarCardModal } from './components/anki/GrammarCardModal';
 import { GrammarCardDraft } from './utils/cardText';
 import { EssaySaver, SaveState } from './utils/essaySaver';
 import { localDateString } from './utils/dates';
+import { withStringOffsets } from './utils/offsets';
 import { DARK_QUERY, ThemePref, loadThemePref, nextThemePref, resolveTheme, saveThemePref } from './utils/theme';
 import { EssayCalendar } from './components/calendar/EssayCalendar';
 import { StatsDashboard } from './components/stats/StatsDashboard';
@@ -109,20 +110,24 @@ export function App() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const refreshAnki = useCallback(async () => {
+    try {
+      setAnkiStatus(await api.getAnkiStatus());
+    } catch {
+      // keep the last known status
+    }
+  }, []);
+
   const refreshLists = useCallback(async () => {
-    const [listRes, statsRes, ankiRes] = await Promise.allSettled([
-      api.getEssays(),
-      api.getStats(),
-      api.getAnkiStatus(),
-    ]);
+    void refreshAnki(); // can take seconds when the tunnel is down; nothing here waits for it
+    const [listRes, statsRes] = await Promise.allSettled([api.getEssays(), api.getStats()]);
     if (listRes.status === 'fulfilled') {
       setEssays(listRes.value.essays);
       setStreak(listRes.value.streak);
     }
     if (statsRes.status === 'fulfilled') setStats(statsRes.value);
-    if (ankiRes.status === 'fulfilled') setAnkiStatus(ankiRes.value);
     return listRes.status === 'fulfilled' ? listRes.value.essays : [];
-  }, []);
+  }, [refreshAnki]);
 
   // Autosave of the text and the free-topic prompt; the stored review is never touched.
   const saverRef = useRef<EssaySaver | null>(null);
@@ -157,6 +162,12 @@ export function App() {
     };
   }, [saver]);
 
+  // Writing time counted in this window, by essay: the editor is closed for the calendar and the statistics.
+  const writingSecondsRef = useRef(new Map<string, number>());
+  const handleWritingSeconds = useCallback((essayId: string, seconds: number) => {
+    writingSecondsRef.current.set(essayId, seconds);
+  }, []);
+
   const openRequestRef = useRef(0);
   // Reviews finished in this window, so an essay loaded just before its review was stored still shows it.
   const finishedReviewsRef = useRef(new Map<string, ReviewResponse>());
@@ -169,25 +180,23 @@ export function App() {
     const unsaved = saver.unsaved(id);
     const finished = finishedReviewsRef.current.get(id);
     try {
-      let essay = await api.getEssay(id);
-      let saved: SuggestionItem[] = essay.review ? (await api.getEssaySuggestions(id)) || [] : [];
+      const essay = await api.getEssay(id);
+      let stored = await storedReview(essay);
       if (!isLatest()) return; // another essay was chosen meanwhile
       const newlyFinished = finishedReviewsRef.current.get(id);
       if (newlyFinished && newlyFinished !== finished) {
-        essay = { ...essay, is_reviewed: true, review: newlyFinished };
-        saved = newlyFinished.suggestions;
+        stored = { review: newlyFinished, suggestions: newlyFinished.suggestions };
       }
       // Text typed here that the server did not have yet when it answered wins over its answer.
       const typed = { ...unsaved, ...saver.unsaved(id) };
       const typedMeanwhile = saver.revision(id) !== revision;
-      const { review } = essay;
+      const { review } = stored;
       setOpen((cur) => {
         const onScreen = typedMeanwhile && cur?.essay.id === id ? cur : null;
         return {
-          essay: { ...essay, prompt: onScreen?.essay.prompt ?? typed.prompt ?? essay.prompt },
+          essay: { ...essay, is_reviewed: !!review, review, prompt: onScreen?.essay.prompt ?? typed.prompt ?? essay.prompt },
           content: onScreen?.content ?? typed.content ?? essay.content ?? '',
-          review,
-          suggestions: saved,
+          ...stored,
         };
       });
       setActiveView('editor');
@@ -272,18 +281,20 @@ export function App() {
     setReviewRun({ essayId: id, partial, waiting });
     try {
       if (!(await saver.flush(id))) throw new Error('글을 서버에 저장하지 못해 첨삭을 시작하지 않았습니다. 저장된 뒤 다시 눌러주세요.');
-      const res = await api.reviewEssayStream({ essay_id: id, content: text }, (part, data) => {
+      const answer = await api.reviewEssayStream({ essay_id: id, content: text }, (part, data) => {
+        if (part === 'corrections') data = { ...data, suggestions: withStringOffsets(text, data.suggestions || []) };
         // Parts are shown as they arrive; the first one replaces the previous review.
         partial = mergeReviewPart(partial ?? emptyReview(id, text), part, data);
         waiting = waiting.filter((p) => p !== part);
         setReviewRun({ essayId: id, partial, waiting });
       });
+      const res = localReview(answer);
       finishedReviewsRef.current.set(id, res);
       updateOpen(id, (cur) => ({
         ...cur,
         essay: { ...cur.essay, is_reviewed: true, review: res },
         review: res,
-        suggestions: res.suggestions || [],
+        suggestions: res.suggestions,
       }));
       setReviewRun(null);
       await refreshLists();
@@ -295,9 +306,9 @@ export function App() {
       // at the very end can the server have a new review, so its review (never its text) is read once more.
       setReviewRun(null);
       try {
-        const { is_reviewed, review } = await api.getEssay(id);
-        const stored = review ? (await api.getEssaySuggestions(id)) || [] : [];
-        updateOpen(id, (cur) => ({ ...cur, essay: { ...cur.essay, is_reviewed, review }, review, suggestions: stored }));
+        const stored = await storedReview(await api.getEssay(id));
+        const { review } = stored;
+        updateOpen(id, (cur) => ({ ...cur, essay: { ...cur.essay, is_reviewed: !!review, review }, ...stored }));
       } catch {
         // keep whatever is on screen
       }
@@ -305,7 +316,22 @@ export function App() {
     }
   };
 
-  const handleStartEssay = async (topic: Topic | null, customPrompt?: string) => {
+  // One new essay or rewrite per click, however long the server takes.
+  const startingRef = useRef(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const startOnce = async (start: () => Promise<void>) => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setIsStarting(true);
+    try {
+      await start();
+    } finally {
+      startingRef.current = false;
+      setIsStarting(false);
+    }
+  };
+
+  const handleStartEssay = (topic: Topic | null, customPrompt?: string) => startOnce(async () => {
     try {
       const essay = topic
         ? await api.createEssay({ prompt: topic.prompt, essay_type: topic.type, category: topic.category, topic_id: topic.id })
@@ -315,9 +341,9 @@ export function App() {
     } catch (e: any) {
       alert(`에세이를 만들지 못했습니다: ${e.message}`);
     }
-  };
+  });
 
-  const handleRevise = async () => {
+  const handleRevise = () => startOnce(async () => {
     if (!currentEssay) return;
     try {
       // The server copies its own text, so the last edits have to be there first.
@@ -329,7 +355,7 @@ export function App() {
     } catch (e: any) {
       alert(`고쳐 쓰기를 시작하지 못했습니다: ${e.message}`);
     }
-  };
+  });
 
   const handleDeleteEssay = async (id: string) => {
     try {
@@ -392,7 +418,7 @@ export function App() {
 
       <Header
         ankiStatus={ankiStatus}
-        onRefreshAnki={refreshLists}
+        onRefreshAnki={refreshAnki}
         saveState={saveState}
         onRetrySave={() => saver.retryNow()}
         onNewEssay={() => setActiveView('topic')}
@@ -416,7 +442,7 @@ export function App() {
           streak={streak}
         />
 
-        {activeView === 'topic' && <TopicPicker onStart={handleStartEssay} />}
+        {activeView === 'topic' && <TopicPicker onStart={handleStartEssay} isStarting={isStarting} />}
 
         {activeView === 'editor' && currentEssay && (
           <GrammarlyEditor
@@ -424,7 +450,10 @@ export function App() {
             essay={currentEssay}
             onPromptChange={handlePromptChange}
             onDateChange={handleDateChange}
+            writingSeconds={writingSecondsRef.current.get(currentEssay.id) ?? 0}
+            onWritingSeconds={handleWritingSeconds}
             onRevise={handleRevise}
+            isStarting={isStarting}
             previousErrors={previousErrors}
             content={content}
             onContentChange={handleContentChange}
@@ -485,6 +514,17 @@ export function App() {
       />
     </div>
   );
+}
+
+/** An essay's stored review and its corrections, with the positions JavaScript uses. */
+async function storedReview(essay: Essay): Promise<{ review: ReviewResponse | null; suggestions: SuggestionItem[] }> {
+  if (!essay.review) return { review: null, suggestions: NO_SUGGESTIONS };
+  const saved = await api.getEssaySuggestions(essay.id);
+  return { review: localReview(essay.review), suggestions: withStringOffsets(essay.review.original_text, saved || []) };
+}
+
+function localReview(review: ReviewResponse): ReviewResponse {
+  return { ...review, suggestions: withStringOffsets(review.original_text, review.suggestions || []) };
 }
 
 const NO_SUGGESTIONS: SuggestionItem[] = [];

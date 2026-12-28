@@ -36,6 +36,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
 }) => {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<WordData | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [isSavingAnki, setIsSavingAnki] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -43,7 +44,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
   const [height, setHeight] = useState(270);
   useLayoutEffect(() => {
     if (popoverRef.current) setHeight(popoverRef.current.offsetHeight);
-  }, [data, loading, word, position]);
+  }, [data, error, loading, word, position]);
 
   useEffect(() => {
     if (!word || !position) return;
@@ -51,6 +52,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
     let isMounted = true;
     setLoading(true);
     setData(null);
+    setError(null);
     setIsSaved(false);
 
     api.lookupWord(word, context)
@@ -70,15 +72,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
       })
       .catch((err) => {
         if (isMounted) {
-          setData({
-            word,
-            phonetic: '',
-            pos: 'word',
-            meaning: '뜻을 불러오지 못했습니다.',
-            explanation: err.message,
-            synonyms: '',
-            example: '',
-          });
+          setError(err.message || '오류'); // no data: an error text must never end up on a card
           setLoading(false);
         }
       });
@@ -202,7 +196,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
               뜻
             </span>
             <span className="font-semibold text-stone-900 dark:text-stone-100 leading-snug">
-              {data.meaning}
+              {data.meaning || '뜻을 찾지 못했습니다. 저장하면 Anki Manager가 채웁니다.'}
             </span>
           </div>
 
@@ -234,6 +228,11 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
             </div>
           )}
         </div>
+      ) : error ? (
+        <div className="py-3 text-xs flex-1 min-h-0 overflow-y-auto space-y-1">
+          <div className="font-semibold text-red-600 dark:text-red-400">뜻을 불러오지 못했습니다.</div>
+          <div className="text-[11px] text-stone-500 dark:text-stone-400">{error}</div>
+        </div>
       ) : null}
 
       {/* Footer - DIRECT 1-CLICK ANKI */}
@@ -245,7 +244,7 @@ export const WordPopover: React.FC<WordPopoverProps> = ({
         <button
           onClick={handleDirectSaveVocab}
           disabled={isSavingAnki || loading || !data}
-          className={`flex items-center space-x-1 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 ${
+          className={`flex items-center space-x-1 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50 ${
             isSaved
               ? 'bg-emerald-700 text-white'
               : 'bg-emerald-600 hover:bg-emerald-700 text-white'

@@ -170,15 +170,15 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
                         💡 {ex.explanation}
                       </div>
 
-                      <div className="pt-1 flex justify-end">
+                      {ex.sentence && <div className="pt-1 flex justify-end">
                         <button
-                          onClick={() => onOpenAnkiModal('sentence', ex.suggested, ex.explanation)}
+                          onClick={() => onOpenAnkiModal('sentence', ex.sentence!, ex.explanation)}
                           className="flex items-center space-x-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 px-2 py-1 rounded-md transition-colors"
                         >
                           <BookmarkPlus className="w-3.5 h-3.5" />
                           <span>Anki 카드로 만들기</span>
                         </button>
-                      </div>
+                      </div>}
                     </div>
                   ))}
                 </div>

@@ -10,6 +10,7 @@ import { BulkGrammarCardsButton } from '../anki/BulkGrammarCardsButton';
 import { useWritingTimer, formatDuration, IDLE_LIMIT_MS } from '../../hooks/useWritingTimer';
 import { api } from '../../api/client';
 import { GrammarCardDraft, correctedSentence, grammarDraft, isGrammarFix } from '../../utils/cardText';
+import { trimWord } from '../../utils/words';
 import { PairsState, shouldPrefetchSentencePairs } from '../../utils/sentencePairs';
 import { 
   Sparkles, 
@@ -29,7 +30,10 @@ interface GrammarlyEditorProps {
   essay: Essay;
   onPromptChange: (prompt: string) => void;
   onDateChange: (date: string) => void;
+  writingSeconds: number; // where this window's timer for the essay stands; can be ahead of the server
+  onWritingSeconds: (essayId: string, seconds: number) => void;
   onRevise: () => void;
+  isStarting: boolean; // a new essay or rewrite is being created
   previousErrors?: number | null; // accuracy errors per 100 words of the essay this rewrites
   content: string;
   onContentChange: (content: string) => void;
@@ -52,7 +56,10 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   essay,
   onPromptChange,
   onDateChange,
+  writingSeconds,
+  onWritingSeconds,
   onRevise,
+  isStarting,
   previousErrors,
   content,
   onContentChange,
@@ -71,7 +78,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   onSentencePairsLoaded,
 }) => {
   const essayId = essay.id;
-  const timer = useWritingTimer(essay.id, essay.writing_seconds);
+  const timer = useWritingTimer(essay.id, essay.writing_seconds, Math.max(essay.writing_seconds, writingSeconds), onWritingSeconds);
 
   const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'editor' | 'sentence' | 'native'>('editor');
@@ -119,7 +126,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
         if (pairsRequestSeqRef.current !== seq) return;
         setLazyPairs(pairs);
         setPairsState('idle');
-        onSentencePairsLoadedRef.current?.(essay.id, pairs);
+        if (pairs.length > 0) onSentencePairsLoadedRef.current?.(essay.id, pairs);
       })
       .catch((e) => {
         if (pairsRequestSeqRef.current !== seq) return;
@@ -132,7 +139,10 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   const [isEditMode, setIsEditMode] = useState<boolean>(true);
   const [copied, setCopied] = useState<string | null>(null);
   const [savingVocabIndex, setSavingVocabIndex] = useState<number | null>(null);
-  const [savedVocabIndexes, setSavedVocabIndexes] = useState<Set<number>>(new Set());
+  // Expressions that are in Anki, by their text: another review brings other expressions at the same places.
+  const [savedVocab, setSavedVocab] = useState<ReadonlySet<string>>(new Set());
+  const isVocabSaved = (expression: string) =>
+    savedVocab.has(expression.toLowerCase()) || savedVocab.has(normalizeVocabPlaceholder(expression).toLowerCase());
 
   // Word Popover State for Tab 3
   const [popoverState, setPopoverState] = useState<{
@@ -162,15 +172,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
     api.checkExistingCards({ sentences: [], words })
       .then((res) => {
         if (res.existing_words && res.existing_words.length > 0) {
-          const matched = new Set(res.existing_words.map((w) => w.toLowerCase()));
-          const newSaved = new Set<number>();
-          reviewResult.key_expressions.forEach((k, idx) => {
-            const norm = normalizeVocabPlaceholder(k.expression).toLowerCase();
-            if (matched.has(norm) || matched.has(k.expression.toLowerCase())) {
-              newSaved.add(idx);
-            }
-          });
-          setSavedVocabIndexes(newSaved);
+          setSavedVocab((prev) => new Set([...prev, ...res.existing_words.map((w) => w.toLowerCase())]));
         }
       })
       .catch(() => {});
@@ -185,8 +187,9 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   // Prevent macOS double space turning into period
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === ' ' && textareaRef.current) {
-      const selStart = textareaRef.current.selectionStart;
-      if (selStart > 0 && content[selStart - 1] === ' ') {
+      const { selectionStart: selStart, selectionEnd } = textareaRef.current;
+      // With a selection the space replaces it, as in any text field.
+      if (selStart === selectionEnd && selStart > 0 && content[selStart - 1] === ' ') {
         e.preventDefault();
         timer.markActivity();
         const newContent = content.slice(0, selStart) + ' ' + content.slice(selStart);
@@ -203,6 +206,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
   const normalizeVocabPlaceholder = (word: string): string => {
     if (!word) return '';
+    if (/^\s*(doing|someone|somebody|something)\s*$/i.test(word)) return word.trim(); // the word itself, not a slot (same rule as the server)
     let res = word
       .replace(/~\s*-?ing\b/gi, 'V-ing')
       .replace(/~\s*동사원형\b/gi, 'V')
@@ -225,7 +229,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   const handleDirectAddVocab = async (k: any, idx: number) => {
     setSavingVocabIndex(idx);
     const normalizedWord = normalizeVocabPlaceholder(k.expression);
-    const isAlreadySaved = savedVocabIndexes.has(idx);
+    const isAlreadySaved = isVocabSaved(k.expression);
 
     try {
       if (isAlreadySaved) {
@@ -241,7 +245,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
           explanation: k.explanation || '',
         });
         if (res.success) {
-          setSavedVocabIndexes((prev) => new Set(prev).add(idx));
+          setSavedVocab((prev) => new Set(prev).add(normalizedWord.toLowerCase()));
           onShowToast(res.duplicate ? '이미 Anki에 등록된 표현입니다.' : `'${normalizedWord}' Anki 단어 카드가 저장되었습니다.`);
         } else {
           onShowToast('서버 Anki에 연결되어 있지 않습니다 (상단 Anki 상태 확인)');
@@ -256,7 +260,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
 
   const handleWordClickNative = (word: string, context: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const clean = word.replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, '').trim();
+    const clean = trimWord(word);
     if (!clean || clean.length < 2) return;
     setPopoverState({
       word: clean,
@@ -274,7 +278,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
           if (/^\s+$/.test(token)) {
             return token;
           }
-          const clean = token.replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, '').trim();
+          const clean = trimWord(token);
           return (
             <span
               key={idx}
@@ -574,7 +578,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                   }}
                   onKeyDown={handleTextareaKeyDown}
                   spellCheck={true}
-                  placeholder="위 질문에 대한 내 입장을 영어로 써보세요. 분량은 자유입니다.&#10;&#10;다 쓰면 상단의 [AI 첨삭 받기]를 눌러 4대 기준 채점, 논증 피드백, 인라인 교정을 받으세요."
+                  placeholder="위 질문에 대한 내 입장을 영어로 써보세요. 분량은 자유입니다.&#10;&#10;다 쓰면 상단의 [AI 첨삭 받기]를 눌러 문법 수치, 논증 피드백, 인라인 교정을 받으세요."
                   className="w-full min-h-72 bg-transparent resize-none font-serif text-base text-ss-fg leading-7 placeholder:text-ss-muted placeholder:font-sans selection:bg-ss-warning-soft overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus/30"
                   autoFocus
                 />
@@ -591,7 +595,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
             {/* AI Review Summary / Feedback & Key Expressions */}
             {reviewResult && (
               <div className="space-y-4 pt-2">
-                <EssayFeedback review={reviewResult} pendingParts={pendingParts.length === REVIEW_PARTS.length ? [] : pendingParts} onRevise={onRevise} onOpenAnkiModal={onOpenAnkiModal} onOpenGrammarModal={onOpenGrammarModal} />
+                <EssayFeedback review={reviewResult} pendingParts={pendingParts.length === REVIEW_PARTS.length ? [] : pendingParts} onRevise={onRevise} isStarting={isStarting} onOpenAnkiModal={onOpenAnkiModal} onOpenGrammarModal={onOpenGrammarModal} />
 
                 {/* Key Expressions Extracted */}
                 {reviewResult.key_expressions && reviewResult.key_expressions.length > 0 && (
@@ -641,17 +645,17 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                             type="button"
                             onClick={() => handleDirectAddVocab(k, idx)}
                             disabled={savingVocabIndex === idx}
-                            aria-label={savedVocabIndexes.has(idx) ? `${k.expression} 이미 Anki에 있음` : `${k.expression} Anki 단어장에 저장`}
+                            aria-label={isVocabSaved(k.expression) ? `${k.expression} 이미 Anki에 있음` : `${k.expression} Anki 단어장에 저장`}
                             className={`p-1.5 rounded-md text-xs font-medium transition-colors duration-150 shrink-0 flex items-center space-x-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus ${
-                              savedVocabIndexes.has(idx)
+                              isVocabSaved(k.expression)
                                 ? 'bg-ss-success-soft text-ss-success border-ss-success-border'
                                 : 'bg-ss-surface text-ss-muted hover:text-ss-success hover:bg-ss-success-soft border-ss-border'
                             }`}
-                            title={savedVocabIndexes.has(idx) ? '이미 Anki에 있음' : 'Anki 단어장에 원클릭 저장'}
+                            title={isVocabSaved(k.expression) ? '이미 Anki에 있음' : 'Anki 단어장에 원클릭 저장'}
                           >
                             {savingVocabIndex === idx ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-ss-success" />
-                            ) : savedVocabIndexes.has(idx) ? (
+                            ) : isVocabSaved(k.expression) ? (
                               <Check className="w-3.5 h-3.5" />
                             ) : (
                               <BookmarkPlus className="w-3.5 h-3.5" />
@@ -736,16 +740,14 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
                 다시 시도
               </button>
             </div>
-          ) : pairsState === 'loading' ? (
+          ) : sentencePairs.length === 0 && (isReviewing || (reviewResult && !lazyPairs)) ? (
             <div className="flex flex-col items-center justify-center py-24 text-ss-muted space-y-3">
               <Loader2 className="w-6 h-6 animate-spin" />
-              <div className="text-xs">문장별 대조를 만드는 중입니다 (처음 한 번만)...</div>
+              <div className="text-xs">{isReviewing ? '첨삭이 끝나면 문장별 대조를 만듭니다...' : '문장별 대조를 만드는 중입니다 (처음 한 번만)...'}</div>
             </div>
           ) : (
           <SentenceStudyView
             sentencePairs={sentencePairs}
-            originalContent={content}
-            nativeContent={reviewResult?.upgraded_text || ''}
             essayId={essayId}
             onShowToast={onShowToast}
           />

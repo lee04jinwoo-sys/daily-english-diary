@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../../api/client';
 import { EssayListItem, ESSAY_TYPE_LABELS } from '../../types/essay';
 import { errorDelta, wordsPerMinute } from '../../utils/essaySummary';
 import {
@@ -29,9 +30,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
+  // The list has only the start of each text; the server looks through all of it.
+  const [bodyMatches, setBodyMatches] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    setBodyMatches(new Set());
+    const q = searchQuery.trim();
+    if (!q) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api.searchEssays(q).then((ids) => { if (!cancelled) setBodyMatches(new Set(ids)); }).catch(() => {});
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const filteredEssays = essays.filter((e) => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return (
+      bodyMatches.has(e.id) ||
       e.date.includes(q) ||
       e.prompt.toLowerCase().includes(q) ||
       (e.preview && e.preview.toLowerCase().includes(q))

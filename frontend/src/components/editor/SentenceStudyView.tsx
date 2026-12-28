@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SentencePair } from '../../types/essay';
 import { WordPopover } from '../common/WordPopover';
 import { api } from '../../api/client';
+import { trimWord } from '../../utils/words';
 import { 
   Volume2, 
   BookmarkPlus, 
@@ -13,9 +14,7 @@ import {
 } from 'lucide-react';
 
 interface SentenceStudyViewProps {
-  sentencePairs?: SentencePair[];
-  originalContent: string;
-  nativeContent: string;
+  sentencePairs: SentencePair[];
   essayId?: string;
   onShowToast: (msg: string) => void;
 }
@@ -69,9 +68,7 @@ function computeWordDiff(origStr: string, fixedStr: string) {
 }
 
 export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
-  sentencePairs = [],
-  originalContent,
-  nativeContent,
+  sentencePairs,
   essayId = '',
   onShowToast,
 }) => {
@@ -100,30 +97,7 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
     position: null,
   });
 
-  // Build fallback pairs if sentencePairs is empty
-  const pairs: SentencePair[] = React.useMemo(() => {
-    if (sentencePairs && sentencePairs.length > 0) {
-      return sentencePairs;
-    }
-    if (!nativeContent.trim()) return [];
-
-    const origSentences = originalContent.match(/[^.!?]+[.!?]+/g) || [originalContent];
-    const nativeSentences = nativeContent.match(/[^.!?]+[.!?]+/g) || [nativeContent];
-
-    return nativeSentences.map((nat, idx) => {
-      const orig = origSentences[idx]?.trim() || '';
-      return {
-        id: `S${idx + 1}`,
-        index: idx + 1,
-        original: orig,
-        corrected: orig,
-        native: nat.trim(),
-        translation: '',
-        explanation: '',
-        vocab: [],
-      };
-    });
-  }, [sentencePairs, originalContent, nativeContent]);
+  const pairs = sentencePairs;
 
   // Reset editing data whenever the essay or pairs change to prevent cross-essay state leakage
   useEffect(() => {
@@ -263,7 +237,7 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
   // Open Popover for a clicked token
   const handleWordClick = (word: string, context: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const clean = word.replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, '').trim();
+    const clean = trimWord(word);
     if (!clean || clean.length < 2) return;
 
     setPopoverState({
@@ -301,7 +275,7 @@ export const SentenceStudyView: React.FC<SentenceStudyViewProps> = ({
           if (/^\s+$/.test(token)) {
             return token;
           }
-          const clean = token.replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, '').trim();
+          const clean = trimWord(token);
           const isWordInAnki = existingWords.has(clean.toLowerCase());
           return (
             <span

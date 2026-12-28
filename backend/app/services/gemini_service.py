@@ -29,10 +29,15 @@ logger = logging.getLogger(__name__)
 # The calls of one essay review; with REVIEW_BACKEND=claude_cli only these go to the Claude CLI.
 REVIEW_LABELS = {"main", "detect", "verify", "score_content", "score_language"}
 
+_PLAIN_PLACEHOLDER = re.compile(r"\s*(doing|someone|somebody|something)\s*", re.IGNORECASE)
+
+
 def normalize_vocab_placeholders(word: str) -> str:
     """Normalize placeholders like someone, something, sb, sth to A, B, C and doing to V-ing."""
     if not word:
         return ""
+    if _PLAIN_PLACEHOLDER.fullmatch(word):  # the word itself was looked up, not a pattern with a slot in it
+        return word
     # 1. Normalize '~ing', '~-ing', '~ ing', 'doing something', 'doing sth', 'doing' to 'V-ing'
     word = re.sub(r"~\s*-?ing\b", "V-ing", word, flags=re.IGNORECASE)
     word = re.sub(r"~\s*동사원형\b", "V", word, flags=re.IGNORECASE)

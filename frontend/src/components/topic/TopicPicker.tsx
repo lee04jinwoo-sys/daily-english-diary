@@ -5,9 +5,10 @@ import { Shuffle, PenLine, Loader2, Lightbulb } from 'lucide-react';
 
 interface TopicPickerProps {
   onStart: (topic: Topic | null, customPrompt?: string) => void;
+  isStarting?: boolean; // an essay is being created: no second one
 }
 
-export const TopicPicker: React.FC<TopicPickerProps> = ({ onStart }) => {
+export const TopicPicker: React.FC<TopicPickerProps> = ({ onStart, isStarting = false }) => {
   const [topic, setTopic] = useState<Topic | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,7 +88,7 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({ onStart }) => {
                 </button>
                 <button
                   onClick={() => onStart(topic)}
-                  disabled={loading}
+                  disabled={loading || isStarting}
                   className="flex items-center space-x-1.5 px-4 py-2 bg-[#2c2b28] hover:bg-[#1c1b18] dark:bg-[#e6e6e6] dark:hover:bg-white dark:text-[#191919] text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50"
                 >
                   <PenLine className="w-3.5 h-3.5" />
@@ -114,7 +115,7 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({ onStart }) => {
           <div className="flex justify-end">
             <button
               onClick={() => onStart(null, customPrompt.trim())}
-              disabled={customPrompt.trim().length < 3}
+              disabled={customPrompt.trim().length < 3 || isStarting}
               className="flex items-center space-x-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <PenLine className="w-3.5 h-3.5" />

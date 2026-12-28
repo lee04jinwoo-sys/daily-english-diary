@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { AnkiStatus } from '../../types/essay';
 import { GrammarCardDraft, blankCount, blankedSentence } from '../../utils/cardText';
@@ -37,11 +37,19 @@ export const GrammarCardModal: React.FC<GrammarCardModalProps> = ({ draft, onClo
   const [checkState, setCheckState] = useState<'idle' | 'checking' | 'ok' | 'failed'>('idle');
   const [checkNote, setCheckNote] = useState('');
 
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  // Only the newest check may fill the form: a late answer for a card that was closed is not this card's.
+  const checkRequestRef = useRef(0);
   const runCheck = async (s: string, a: string, m: string): Promise<{ sentence: string; translation: string; distractors: string[] } | null> => {
+    const request = ++checkRequestRef.current;
+    const isLatest = () => request === checkRequestRef.current;
     setCheckState('checking');
     try {
       const res = await api.prepareGrammarCards([{ id: '0', sentence: s, answer: a, mistake: m }]);
       const card = res.cards['0'];
+      if (!isLatest()) return card ?? null;
       if (card) {
         setSentence(card.sentence);
         setTranslation(card.translation);
@@ -54,6 +62,7 @@ export const GrammarCardModal: React.FC<GrammarCardModalProps> = ({ draft, onClo
       setCheckState('failed');
       setCheckNote(res.rejected['0'] || '검사를 통과하지 못했습니다.');
     } catch (e: any) {
+      if (!isLatest()) return null;
       setCheckState('failed');
       setCheckNote(`검사 실패: ${e?.message || '오류'}`);
     }
@@ -95,8 +104,13 @@ export const GrammarCardModal: React.FC<GrammarCardModalProps> = ({ draft, onClo
       let final = { sentence: sentence.trim(), translation: translation.trim(), distractors };
       if (checkedKey !== `${final.sentence}\n${answer.trim()}\n${mistake.trim()}` || !final.translation) {
         const card = await runCheck(final.sentence, answer.trim(), mistake.trim());
+        if (draftRef.current !== draft) return; // the form was closed meanwhile
         if (!card) {
           setErrorMsg('문장·해설 검사를 통과하지 못해 등록하지 않았습니다. 문장을 고친 뒤 다시 시도하세요.');
+          return;
+        }
+        if (card.sentence !== final.sentence) {
+          setErrorMsg('검사에서 문장이 새로 만들어졌습니다. 아래 문장을 확인하고, 이 문장으로 등록하려면 한 번 더 누르세요.');
           return;
         }
         final = card;

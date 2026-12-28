@@ -242,6 +242,8 @@ export interface MistakeSample {
     original: string;
     suggested: string;
     explanation: string;
+    /** The whole corrected sentence, for a sentence card; empty when there is no complete one. */
+    sentence?: string;
   }>;
 }
 

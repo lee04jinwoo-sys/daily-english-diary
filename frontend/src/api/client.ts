@@ -56,6 +56,8 @@ export const api = {
   // `today` / `date`: the day on the user's clock. The server may run in another time zone, where a new day
   // begins hours earlier or later.
   getEssays: () => fetchJson<EssayListResponse>(`/essays?today=${localDateString()}`),
+  // Ids of the essays whose whole text contains the query (the list itself only has a short preview).
+  searchEssays: (query: string) => fetchJson<string[]>(`/essays/search?q=${encodeURIComponent(query)}`),
   getEssay: (id: string) => fetchJson<Essay>(`/essays/${id}`),
   createEssay: (data: { prompt: string; essay_type: EssayType; category?: EssayCategory; topic_id?: string | null }) =>
     fetchJson<Essay>('/essays', {

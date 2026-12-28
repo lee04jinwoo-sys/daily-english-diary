@@ -1,12 +1,13 @@
 import React from 'react';
 import { ReviewResponse, CardType, RecurringPattern, ReviewPart } from '../../types/essay';
-import { GrammarCardDraft, grammarDraft, isGrammarFix } from '../../utils/cardText';
+import { GrammarCardDraft, cardSentence, grammarDraft, isGrammarFix } from '../../utils/cardText';
 import { MessageSquare, Target, RotateCcw, Scale, Repeat, BookmarkPlus, Loader2, Lightbulb } from 'lucide-react';
 
 interface EssayFeedbackProps {
   review: ReviewResponse;
   pendingParts?: ReviewPart[];
   onRevise: () => void;
+  isStarting?: boolean; // a new essay or rewrite is being created
   onOpenAnkiModal: (cardType: CardType, text: string, context?: string) => void;
   onOpenGrammarModal: (draft: GrammarCardDraft) => void;
 }
@@ -16,16 +17,22 @@ const PART_LABELS: Record<ReviewPart, string> = {
   corrections: '교정·문법 수치',
 };
 
-export const EssayFeedback: React.FC<EssayFeedbackProps> = ({ review, pendingParts = [], onRevise, onOpenAnkiModal, onOpenGrammarModal }) => {
+export const EssayFeedback: React.FC<EssayFeedbackProps> = ({ review, pendingParts = [], onRevise, isStarting = false, onOpenAnkiModal, onOpenGrammarModal }) => {
   const { argument } = review;
   const isPending = (part: ReviewPart) => pendingParts.includes(part);
   const metrics = isPending('corrections') ? null : review.metrics ?? null;
   const patterns = review.recurring_patterns || [];
 
-  // Card front = the learner's own sentence, corrected; falls back to the fix itself.
-  const cardTextFor = (p: RecurringPattern) => {
+  // Card front = the learner's own sentence, corrected; null when there is no complete sentence to show.
+  const cardTextFor = (p: RecurringPattern): string | null => {
     const pair = (review.sentence_pairs || []).find((sp) => p.examples.some((ex) => sp.original.includes(ex)));
-    return pair?.corrected || p.fix;
+    if (pair?.corrected) return pair.corrected;
+    for (const s of review.suggestions || []) {
+      if (!p.examples.includes(s.original_phrase)) continue;
+      const card = cardSentence(review.original_text, review.suggestions, s);
+      if ('sentence' in card) return card.sentence;
+    }
+    return null;
   };
   // A pattern's grammar card comes from the first grammar fix that corrected one of its examples.
   const grammarFixFor = (p: RecurringPattern) =>
@@ -137,14 +144,14 @@ export const EssayFeedback: React.FC<EssayFeedbackProps> = ({ review, pendingPar
                     <span>문법 카드</span>
                   </button>
                 )}
-                <button
+                {cardTextFor(p) && <button
                   type="button"
-                  onClick={() => onOpenAnkiModal('sentence', cardTextFor(p), p.tip)}
+                  onClick={() => onOpenAnkiModal('sentence', cardTextFor(p)!, p.tip)}
                   className="shrink-0 flex items-center space-x-1 text-[11px] font-semibold text-ss-primary hover:bg-ss-hover px-2 py-1 rounded transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
                 >
                   <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
                   <span>Anki 카드</span>
-                </button>
+                </button>}
                 </div>
               </div>
             </div>
@@ -162,7 +169,8 @@ export const EssayFeedback: React.FC<EssayFeedbackProps> = ({ review, pendingPar
           <button
             type="button"
             onClick={onRevise}
-            className="h-8 flex items-center space-x-1.5 px-3 bg-ss-primary hover:bg-ss-primary-hover text-ss-primary-fg text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
+            disabled={isStarting}
+            className="disabled:opacity-50 h-8 flex items-center space-x-1.5 px-3 bg-ss-primary hover:bg-ss-primary-hover text-ss-primary-fg text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>같은 주제로 고쳐 쓰기</span>
