@@ -19,25 +19,47 @@ import { GrammarlyEditor } from './components/editor/GrammarlyEditor';
 import { AnkiCardModal } from './components/anki/AnkiCardModal';
 import { GrammarCardModal } from './components/anki/GrammarCardModal';
 import { GrammarCardDraft } from './utils/cardText';
+import { EssaySaver, SaveState } from './utils/essaySaver';
 import { DARK_QUERY, ThemePref, loadThemePref, nextThemePref, resolveTheme, saveThemePref } from './utils/theme';
 import { EssayCalendar } from './components/calendar/EssayCalendar';
 import { StatsDashboard } from './components/stats/StatsDashboard';
 import { TopicPicker } from './components/topic/TopicPicker';
 import confetti from 'canvas-confetti';
 
+/** The essay on screen. Its text and its review live in one value so they can never belong to two essays. */
+interface OpenEssay {
+  essay: Essay;
+  content: string;
+  review: ReviewResponse | null;
+  suggestions: SuggestionItem[];
+}
+
+/** The review in progress. It is shown only while its own essay is open. */
+interface ReviewRun {
+  essayId: string;
+  /** The parts that have arrived; null until the first one, when the previous review stays visible. */
+  partial: ReviewResponse | null;
+  waiting: ReviewPart[];
+}
+
 export function App() {
   // States
   const [essays, setEssays] = useState<EssayListItem[]>([]);
-  const [currentEssay, setCurrentEssay] = useState<Essay | null>(null);
-  const [content, setContent] = useState<string>('');
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
-  const [reviewResult, setReviewResult] = useState<ReviewResponse | null>(null);
-  // Parts of the running review that have not arrived yet (empty when no review is running).
-  const [pendingParts, setPendingParts] = useState<ReviewPart[]>([]);
+  const [open, setOpen] = useState<OpenEssay | null>(null);
+  const [reviewRun, setReviewRun] = useState<ReviewRun | null>(null);
+  const currentEssay = open?.essay ?? null;
+  const content = open?.content ?? '';
+  // Everything that changes the open essay names the essay it is for; it does nothing if another one is open.
+  const updateOpen = useCallback((essayId: string, change: (cur: OpenEssay) => OpenEssay) => {
+    setOpen((cur) => (cur && cur.essay.id === essayId ? change(cur) : cur));
+  }, []);
+  const ownRun = reviewRun && reviewRun.essayId === currentEssay?.id ? reviewRun : null;
+  const reviewResult = ownRun?.partial ?? open?.review ?? null;
+  const suggestions = ownRun?.partial ? ownRun.partial.suggestions : open?.suggestions ?? NO_SUGGESTIONS;
+  const pendingParts = ownRun?.waiting ?? NO_PARTS;
 
   const [activeView, setActiveView] = useState<AppView>('editor');
-  const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [isReviewing, setIsReviewing] = useState<boolean>(false);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
   const [ankiStatus, setAnkiStatus] = useState<AnkiStatus | null>(null);
   const [streak, setStreak] = useState<number>(0);
   const [stats, setStats] = useState<StatsResponse | null>(null);
@@ -101,28 +123,82 @@ export function App() {
     return listRes.status === 'fulfilled' ? listRes.value.essays : [];
   }, []);
 
-  const openEssay = useCallback(async (id: string) => {
-    try {
-      const essay = await api.getEssay(id);
-      setCurrentEssay(essay);
-      setContent(essay.content || '');
-      if (essay.review) {
-        const saved = await api.getEssaySuggestions(id);
-        setSuggestions(saved || []);
-        setReviewResult(essay.review);
-      } else {
-        setSuggestions([]);
-        setReviewResult(null);
+  // Autosave of the text and the free-topic prompt; the stored review is never touched.
+  const saverRef = useRef<EssaySaver | null>(null);
+  if (!saverRef.current) {
+    saverRef.current = new EssaySaver({
+      save: (id, edit, { keepalive, signal }) => api.updateEssay(id, edit, keepalive, signal),
+      onState: setSaveState,
+      onSaved: () => {
+        api.getEssays().then((res) => {
+          setEssays(res.essays);
+          setStreak(res.streak);
+        }).catch(() => {}); // the text is saved; the list catches up at the next refresh
+      },
+    });
+  }
+  const saver = saverRef.current;
+
+  useEffect(() => {
+    const onClose = (e: Event) => {
+      saver.flushOnClose();
+      // Saving has been failing: the last request may fail too, so ask before the text is gone.
+      if (e.type === 'beforeunload' && saver.hasFailed()) {
+        e.preventDefault();
+        (e as BeforeUnloadEvent).returnValue = true;
       }
+    };
+    window.addEventListener('beforeunload', onClose);
+    window.addEventListener('pagehide', onClose);
+    return () => {
+      window.removeEventListener('beforeunload', onClose);
+      window.removeEventListener('pagehide', onClose);
+    };
+  }, [saver]);
+
+  const openRequestRef = useRef(0);
+  // Reviews finished in this window, so an essay loaded just before its review was stored still shows it.
+  const finishedReviewsRef = useRef(new Map<string, ReviewResponse>());
+
+  const openEssay = useCallback(async (id: string) => {
+    const request = ++openRequestRef.current;
+    const isLatest = () => openRequestRef.current === request;
+    for (const other of saver.unsavedIds()) void saver.flush(other);
+    const revision = saver.revision(id);
+    const unsaved = saver.unsaved(id);
+    const finished = finishedReviewsRef.current.get(id);
+    try {
+      let essay = await api.getEssay(id);
+      let saved: SuggestionItem[] = essay.review ? (await api.getEssaySuggestions(id)) || [] : [];
+      if (!isLatest()) return; // another essay was chosen meanwhile
+      const newlyFinished = finishedReviewsRef.current.get(id);
+      if (newlyFinished && newlyFinished !== finished) {
+        essay = { ...essay, is_reviewed: true, review: newlyFinished };
+        saved = newlyFinished.suggestions;
+      }
+      // Text typed here that the server did not have yet when it answered wins over its answer.
+      const typed = { ...unsaved, ...saver.unsaved(id) };
+      const typedMeanwhile = saver.revision(id) !== revision;
+      const { review } = essay;
+      setOpen((cur) => {
+        const onScreen = typedMeanwhile && cur?.essay.id === id ? cur : null;
+        return {
+          essay: { ...essay, prompt: onScreen?.essay.prompt ?? typed.prompt ?? essay.prompt },
+          content: onScreen?.content ?? typed.content ?? essay.content ?? '',
+          review,
+          suggestions: saved,
+        };
+      });
       setActiveView('editor');
     } catch (e: any) {
-      showToast(`에세이를 불러오지 못했습니다: ${e.message}`);
+      if (isLatest()) showToast(`에세이를 불러오지 못했습니다: ${e.message}`);
     }
-  }, []);
+  }, [saver]);
 
   // Initial load: open the most recent essay, or start with a topic if there is none.
   useEffect(() => {
     refreshLists().then((list) => {
+      if (openRequestRef.current > 0) return; // an essay was already chosen while the list loaded
       if (list.length > 0) openEssay(list[0].id);
       else setActiveView('topic');
     });
@@ -134,29 +210,11 @@ export function App() {
     }
   }, [activeView]);
 
-  // Auto-save Debounce (content / free-topic prompt only; the stored review is never touched)
-  const autoSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const scheduleSave = (essayId: string, data: { content?: string; prompt?: string }) => {
-    if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
-    autoSaveTimeoutRef.current = setTimeout(async () => {
-      setIsSaving(true);
-      try {
-        await api.updateEssay(essayId, data);
-        const res = await api.getEssays();
-        setEssays(res.essays);
-        setStreak(res.streak);
-      } catch (e) {
-        console.error('Auto-save error:', e);
-      } finally {
-        setIsSaving(false);
-      }
-    }, 1200);
-  };
-
   const handleContentChange = (newContent: string) => {
-    setContent(newContent);
-    if (currentEssay) scheduleSave(currentEssay.id, { content: newContent });
+    if (!currentEssay) return;
+    const id = currentEssay.id;
+    updateOpen(id, (cur) => ({ ...cur, content: newContent }));
+    saver.edit(id, { content: newContent });
   };
 
   // Corrections of the open essay that already have a grammar card in Anki. Read back from the card tags
@@ -178,8 +236,9 @@ export function App() {
 
   const handlePromptChange = (prompt: string) => {
     if (!currentEssay) return;
-    setCurrentEssay({ ...currentEssay, prompt });
-    scheduleSave(currentEssay.id, { content, prompt });
+    const id = currentEssay.id;
+    updateOpen(id, (cur) => ({ ...cur, essay: { ...cur.essay, prompt } }));
+    saver.edit(id, { prompt });
   };
 
   // The day the essay counts for (calendar, streak). Saved at once; the sidebar and streak are reloaded.
@@ -188,7 +247,7 @@ export function App() {
     const id = currentEssay.id;
     try {
       const updated = await api.updateEssay(id, { date });
-      setCurrentEssay((cur) => (cur && cur.id === id ? { ...cur, date: updated.date } : cur));
+      updateOpen(id, (cur) => ({ ...cur, essay: { ...cur.essay, date: updated.date } }));
       await refreshLists();
       showToast(`날짜를 ${updated.date}로 바꿨습니다.`);
     } catch (e: any) {
@@ -196,44 +255,48 @@ export function App() {
     }
   };
 
-  // Trigger AI Review (the server stores the result on the essay)
+  // Trigger AI Review (the server stores the result on the essay). Everything that arrives belongs to the
+  // essay the review was started for, whichever essay is open by then, and never changes any text.
   const handleReview = async () => {
-    if (!currentEssay || !content.trim()) return;
+    if (!currentEssay || !content.trim() || reviewRun) return;
+    const id = currentEssay.id;
+    const text = content;
 
-    setIsReviewing(true);
-    // Parts are shown as they arrive; the first one replaces the previous review.
     let partial: ReviewResponse | null = null;
     let waiting = [...REVIEW_PARTS];
+    setReviewRun({ essayId: id, partial, waiting });
     try {
-      const res = await api.reviewEssayStream({ essay_id: currentEssay.id, content }, (part, data) => {
-        if (!partial) setSuggestions([]); // the previous review's corrections no longer apply
-        partial = mergeReviewPart(partial ?? emptyReview(currentEssay.id, content), part, data);
+      if (!(await saver.flush(id))) throw new Error('글을 서버에 저장하지 못해 첨삭을 시작하지 않았습니다. 저장된 뒤 다시 눌러주세요.');
+      const res = await api.reviewEssayStream({ essay_id: id, content: text }, (part, data) => {
+        // Parts are shown as they arrive; the first one replaces the previous review.
+        partial = mergeReviewPart(partial ?? emptyReview(id, text), part, data);
         waiting = waiting.filter((p) => p !== part);
-        setReviewResult(partial);
-        setPendingParts(waiting);
-        if (part === 'corrections') setSuggestions(data.suggestions || []);
+        setReviewRun({ essayId: id, partial, waiting });
       });
-      setPendingParts([]);
-      setReviewResult(res);
-      setSuggestions(res.suggestions || []);
-      setCurrentEssay(await api.getEssay(currentEssay.id));
+      finishedReviewsRef.current.set(id, res);
+      updateOpen(id, (cur) => ({
+        ...cur,
+        essay: { ...cur.essay, is_reviewed: true, review: res },
+        review: res,
+        suggestions: res.suggestions || [],
+      }));
+      setReviewRun(null);
       await refreshLists();
 
       confetti({ particleCount: 80, spread: 70, origin: { y: 0.7 } });
       showToast(res.metrics ? `첨삭 완료 · 100단어당 오류 ${res.metrics.errors_per_100.toFixed(1)}` : '첨삭 완료');
     } catch (e: any) {
-      setPendingParts([]);
-      // A failed review is not saved: go back to what the essay had before.
+      // A failed review is not saved: the essay shows again what it had before. Only when the connection broke
+      // at the very end can the server have a new review, so its review (never its text) is read once more.
+      setReviewRun(null);
       try {
-        const essay = await api.getEssay(currentEssay.id);
-        setReviewResult(essay.review ?? null);
-        setSuggestions(essay.review ? (await api.getEssaySuggestions(currentEssay.id)) || [] : []);
+        const { is_reviewed, review } = await api.getEssay(id);
+        const stored = review ? (await api.getEssaySuggestions(id)) || [] : [];
+        updateOpen(id, (cur) => ({ ...cur, essay: { ...cur.essay, is_reviewed, review }, review, suggestions: stored }));
       } catch {
         // keep whatever is on screen
       }
       alert(`첨삭 처리 중 오류가 발생했습니다: ${e.message}`);
-    } finally {
-      setIsReviewing(false);
     }
   };
 
@@ -252,6 +315,8 @@ export function App() {
   const handleRevise = async () => {
     if (!currentEssay) return;
     try {
+      // The server copies its own text, so the last edits have to be there first.
+      if (!(await saver.flush(currentEssay.id))) throw new Error('마지막에 쓴 내용을 아직 저장하지 못했습니다. 저장된 뒤 다시 눌러주세요.');
       const revised = await api.reviseEssay(currentEssay.id);
       await refreshLists();
       await openEssay(revised.id);
@@ -264,11 +329,12 @@ export function App() {
   const handleDeleteEssay = async (id: string) => {
     try {
       await api.deleteEssay(id);
+      saver.forget(id);
       const list = await refreshLists();
       if (currentEssay?.id === id) {
         if (list.length > 0) await openEssay(list[0].id);
         else {
-          setCurrentEssay(null);
+          setOpen(null);
           setActiveView('topic');
         }
       }
@@ -283,7 +349,7 @@ export function App() {
     if (!targetId) return;
     try {
       const updated = await api.toggleEssayComplete(targetId);
-      if (currentEssay?.id === targetId) setCurrentEssay(updated);
+      updateOpen(targetId, (cur) => ({ ...cur, essay: { ...cur.essay, is_completed: updated.is_completed } }));
       setEssays((prev) => prev.map((e) => (e.id === targetId ? { ...e, is_completed: updated.is_completed } : e)));
       showToast(updated.is_completed ? '학습 완료로 표시되었습니다.' : '학습 완료가 해제되었습니다.');
     } catch (e: any) {
@@ -322,7 +388,8 @@ export function App() {
       <Header
         ankiStatus={ankiStatus}
         onRefreshAnki={refreshLists}
-        isSaving={isSaving}
+        saveState={saveState}
+        onRetrySave={() => saver.retryNow()}
         onNewEssay={() => setActiveView('topic')}
         activeView={activeView}
         onViewChange={(v) => setActiveView(v === 'editor' && !currentEssay ? 'topic' : v)}
@@ -357,7 +424,8 @@ export function App() {
             content={content}
             onContentChange={handleContentChange}
             onReview={handleReview}
-            isReviewing={isReviewing}
+            isReviewing={!!ownRun}
+            reviewBlocked={!!reviewRun && !ownRun}
             pendingParts={pendingParts}
             reviewResult={reviewResult}
             suggestions={suggestions}
@@ -368,9 +436,9 @@ export function App() {
             registeredFixIds={registeredFixIds}
             onGrammarRegistered={markGrammarRegistered}
             onSentencePairsLoaded={(loadedEssayId, pairs) => {
-              setReviewResult((prev) =>
-                prev && prev.essay_id === loadedEssayId ? { ...prev, sentence_pairs: pairs } : prev
-              );
+              updateOpen(loadedEssayId, (cur) => (
+                cur.review ? { ...cur, review: { ...cur.review, sentence_pairs: pairs } } : cur
+              ));
             }}
           />
         )}
@@ -413,6 +481,9 @@ export function App() {
     </div>
   );
 }
+
+const NO_SUGGESTIONS: SuggestionItem[] = [];
+const NO_PARTS: ReviewPart[] = [];
 
 function emptyReview(essayId: string, content: string): ReviewResponse {
   return {

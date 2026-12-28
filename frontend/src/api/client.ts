@@ -17,6 +17,16 @@ import {
 
 const API_BASE = '/api';
 
+/** A request the server refused; `status` tells a missing essay (404) from a server that is down. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+// Browsers refuse keepalive requests whose bodies are larger than 64 KiB in total.
+const KEEPALIVE_MAX_BYTES = 60 * 1024;
+
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${url}`, {
     headers: {
@@ -34,7 +44,7 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
     } catch {
       // fallback
     }
-    throw new Error(errorMsg);
+    throw new ApiError(errorMsg, res.status);
   }
 
   return res.json();
@@ -49,12 +59,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  updateEssay: (id: string, data: { content?: string; prompt?: string; writing_seconds?: number; date?: string }, keepalive = false) =>
-    fetchJson<Essay>(`/essays/${id}`, {
+  updateEssay: (
+    id: string,
+    data: { content?: string; prompt?: string; writing_seconds?: number; date?: string },
+    keepalive = false,
+    signal?: AbortSignal,
+  ) => {
+    const body = JSON.stringify(data);
+    return fetchJson<Essay>(`/essays/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(data),
-      keepalive,
-    }),
+      body,
+      keepalive: keepalive && new Blob([body]).size <= KEEPALIVE_MAX_BYTES,
+      signal,
+    });
+  },
   reviseEssay: (id: string) =>
     fetchJson<Essay>(`/essays/${id}/revise`, { method: 'POST' }),
   deleteEssay: (id: string) =>

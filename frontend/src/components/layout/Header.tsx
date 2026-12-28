@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { AnkiStatus } from '../../types/essay';
 import { 
   Calendar as CalendarIcon, 
+  AlertCircle,
   CheckCircle2, 
+  Clock,
   RefreshCw, 
   Zap, 
   Plus, 
@@ -15,6 +17,7 @@ import {
   Monitor
 } from 'lucide-react';
 import { ThemePref } from '../../utils/theme';
+import { SaveState } from '../../utils/essaySaver';
 
 export type AppView = 'topic' | 'editor' | 'calendar' | 'stats';
 
@@ -27,7 +30,8 @@ const THEME_TITLES: Record<ThemePref, string> = {
 interface HeaderProps {
   ankiStatus: AnkiStatus | null;
   onRefreshAnki: () => unknown;
-  isSaving: boolean;
+  saveState: SaveState;
+  onRetrySave: () => void;
   onNewEssay: () => void;
   activeView: AppView;
   onViewChange: (view: AppView) => void;
@@ -42,7 +46,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   ankiStatus,
   onRefreshAnki,
-  isSaving,
+  saveState,
+  onRetrySave,
   onNewEssay,
   activeView,
   onViewChange,
@@ -140,7 +145,23 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Auto-save status */}
         <div className="flex items-center space-x-1 text-xs text-ss-muted min-w-16 whitespace-nowrap">
-          {isSaving ? (
+          {saveState === 'failed' ? (
+            <button
+              type="button"
+              role="alert"
+              onClick={onRetrySave}
+              title="서버에 저장하지 못했습니다. 쓴 글은 이 창에 남아 있고 자동으로 다시 시도합니다. 저장될 때까지 창을 닫지 마세요. 클릭하면 바로 다시 시도합니다."
+              className="h-8 flex items-center space-x-1 px-2 rounded-md bg-ss-danger-soft border border-ss-danger-border text-ss-danger font-semibold hover:bg-ss-hover transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
+            >
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              <span>저장 안 됨 · 다시 시도</span>
+            </button>
+          ) : saveState === 'pending' ? (
+            <span className="flex items-center space-x-1 text-ss-muted">
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>저장 대기</span>
+            </span>
+          ) : saveState === 'saving' ? (
             <span className="flex items-center space-x-1 text-ss-warning">
               <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
               <span>저장 중..</span>

@@ -34,7 +34,8 @@ interface GrammarlyEditorProps {
   content: string;
   onContentChange: (content: string) => void;
   onReview: () => void;
-  isReviewing: boolean;
+  isReviewing: boolean; // this essay's review is running
+  reviewBlocked: boolean; // another essay's review is running
   pendingParts: ReviewPart[];
   reviewResult: ReviewResponse | null;
   suggestions: SuggestionItem[];
@@ -57,6 +58,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
   onContentChange,
   onReview,
   isReviewing,
+  reviewBlocked,
   pendingParts,
   reviewResult,
   suggestions,
@@ -296,14 +298,20 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
     }
   }, [content, isEditMode]);
 
-  // When new review arrives, switch to review mode to show clean highlights
+  // When a new review arrives, switch to review mode to show clean highlights. A review is recognised by its
+  // text and corrections: sentence pairs that load later belong to the same review and must not close the
+  // editor. Nor may a review close it over text that was changed while the review was running.
+  const waitingForCorrections = pendingParts.includes('corrections');
+  const reviewKey = reviewResult ? JSON.stringify([reviewResult.original_text, suggestions.map((s) => s.id)]) : '';
+  const isFirstReviewRef = useRef(true);
   useEffect(() => {
-    if (reviewResult && suggestions.length > 0) {
-      setIsEditMode(false);
-    } else {
-      setIsEditMode(true);
-    }
-  }, [reviewResult, suggestions.length]);
+    const isFirst = isFirstReviewRef.current;
+    isFirstReviewRef.current = false;
+    if (waitingForCorrections) return;
+    if (!isFirst && reviewResult && content !== reviewResult.original_text) return;
+    setIsEditMode(!(reviewResult && suggestions.length > 0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewKey, waitingForCorrections]);
 
   // Filtered suggestions for side panel (strictly matching current content)
   // Corrections are a record of what was wrong: they are never applied to the text or hidden.
@@ -475,12 +483,12 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
               setIsEditMode(false);
               onReview();
             }}
-            disabled={isReviewing || !content.trim()}
+            disabled={isReviewing || reviewBlocked || !content.trim()}
             className="h-8 flex items-center space-x-1.5 px-3.5 bg-ss-primary hover:bg-ss-primary-hover text-ss-primary-fg text-xs font-semibold rounded-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isReviewing ? 'animate-spin' : ''}`} />
             <span>
-              {isReviewing ? `AI 첨삭 중... (${REVIEW_PARTS.length - pendingParts.length}/${REVIEW_PARTS.length})` : 'AI 첨삭 받기'}
+              {isReviewing ? `AI 첨삭 중... (${REVIEW_PARTS.length - pendingParts.length}/${REVIEW_PARTS.length})` : reviewBlocked ? '다른 에세이 첨삭 중...' : 'AI 첨삭 받기'}
             </span>
           </button>
         </div>
@@ -583,7 +591,7 @@ export const GrammarlyEditor: React.FC<GrammarlyEditorProps> = ({
             {/* AI Review Summary / Feedback & Key Expressions */}
             {reviewResult && (
               <div className="space-y-4 pt-2">
-                <EssayFeedback review={reviewResult} pendingParts={pendingParts} onRevise={onRevise} onOpenAnkiModal={onOpenAnkiModal} onOpenGrammarModal={onOpenGrammarModal} />
+                <EssayFeedback review={reviewResult} pendingParts={pendingParts.length === REVIEW_PARTS.length ? [] : pendingParts} onRevise={onRevise} onOpenAnkiModal={onOpenAnkiModal} onOpenGrammarModal={onOpenGrammarModal} />
 
                 {/* Key Expressions Extracted */}
                 {reviewResult.key_expressions && reviewResult.key_expressions.length > 0 && (
