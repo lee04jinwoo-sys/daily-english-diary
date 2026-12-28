@@ -4,6 +4,7 @@ Used for the essay review so it costs no API money. The call is bare: no tools, 
 session, and it runs from the temp dir so no project CLAUDE.md is picked up. The prompt goes in on stdin.
 """
 import asyncio
+import contextlib
 import json
 import re
 import shutil
@@ -16,6 +17,7 @@ TIMEOUT_SEC = 300
 MAX_PARALLEL = 4  # a review runs several calls at once; this keeps the CLI processes bounded
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+_LIST_START = re.compile(r"\[\s*[\[{\"']")  # looks like a JSON list, not like a bracket in prose
 _limit: Optional[asyncio.Semaphore] = None
 
 
@@ -31,9 +33,13 @@ async def _run(args, stdin: str, cwd: str, timeout: float):
     try:
         out, err = await asyncio.wait_for(proc.communicate(stdin.encode()), timeout=timeout)
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
         raise ClaudeCliError(f"claude CLI timed out after {timeout:.0f}s") from None
+    finally:
+        # Timed out or cancelled (the browser went away, another part of the review failed): do not leave it running.
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
     return proc.returncode, out.decode(), err.decode()
 
 
@@ -68,8 +74,12 @@ async def generate_json(prompt: str, model: Optional[str] = None, run=None):
 
 
 def parse_json_text(text: str):
-    """The JSON in a model answer: the whole text, a fenced block, or the first object/list inside prose
-    (long answers sometimes start with a sentence). The error carries the start of the answer."""
+    """The JSON in a model answer: the whole text, a fenced block, or the first object/list of objects inside
+    prose (long answers sometimes start with a sentence). The error carries the start of the answer.
+
+    A cut-off or badly quoted answer is an error, so the caller asks again: the pieces inside it still parse,
+    but one of them is not the answer. Only a bracket that is part of the prose ("[S1]", "[1]") is passed over.
+    """
     t = text.strip()
     m = _FENCE.match(t)
     if m:
@@ -82,7 +92,11 @@ def parse_json_text(text: str):
     for i, ch in enumerate(t):
         if ch in "{[":
             try:
-                return decoder.raw_decode(t, i)[0]
+                value = decoder.raw_decode(t, i)[0]
             except json.JSONDecodeError:
+                if ch == "{" or _LIST_START.match(t, i):
+                    break
                 continue
+            if isinstance(value, dict) or all(isinstance(x, dict) for x in value):
+                return value
     raise json.JSONDecodeError(f"no JSON in the model answer: {t[:200]!r}", t, 0)

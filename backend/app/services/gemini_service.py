@@ -1,11 +1,11 @@
 import asyncio
+import hashlib
 import json
 import math
 import statistics
 import logging
 import re
 import time
-import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
 from google import genai
@@ -105,6 +105,29 @@ def record_metric(row: dict) -> None:
         logger.warning(f"Could not write review metrics: {e}")
 
 
+def _text(value) -> str:
+    """A model answer's string field: null and missing are "", a list of words becomes one line."""
+    if isinstance(value, list):
+        return ", ".join(_text(v) for v in value if v is not None)
+    return "" if value is None else str(value).strip()
+
+
+def correction_ids(essay_id: str, content: str, spans: List[tuple], suggestions: List[SuggestionItem]) -> List[str]:
+    """One id per correction, made from the correction itself (its sentence, the phrase and the fix).
+
+    Anki cards are tagged with these ids, so the same mistake found again by a later review is recognised as
+    already having a card. The same mistake in a repeated sentence gets a number to stay unique.
+    """
+    ids: List[str] = []
+    seen: dict = {}
+    for s in suggestions:
+        sentence = next((content[a:b] for a, b in spans if a <= s.start_idx < b), "")
+        key = "\0".join((essay_id, " ".join(sentence.split()), s.original_phrase, s.suggested_phrase))
+        seen[key] = seen.get(key, 0) + 1
+        ids.append(hashlib.sha256(f"{key}\0{seen[key]}".encode()).hexdigest()[:12])
+    return ids
+
+
 _CONTRACTIONS = [
     (r"\bwon't\b", "will not"), (r"\bcan't\b", "cannot"), (r"\bcan not\b", "cannot"), (r"\bshan't\b", "shall not"),
     (r"n't\b", " not"), (r"'re\b", " are"), (r"'m\b", " am"), (r"'ve\b", " have"), (r"'ll\b", " will"),
@@ -134,7 +157,7 @@ def is_contraction_only(original: str, suggested: str) -> bool:
 def parse_patterns(raw) -> list[RecurringPattern]:
     out: list[RecurringPattern] = []
     for p in raw or []:
-        if not isinstance(p, dict) or not str(p.get("pattern", "")).strip():
+        if not isinstance(p, dict) or not _text(p.get("pattern")):
             continue
         examples = p.get("examples") or []
         if isinstance(examples, str):
@@ -146,9 +169,9 @@ def parse_patterns(raw) -> list[RecurringPattern]:
         out.append(RecurringPattern(
             pattern=str(p["pattern"]).strip(),
             count=max(count, 1),
-            examples=[str(x) for x in examples if str(x).strip()],
-            fix=str(p.get("fix", "")),
-            tip=str(p.get("tip", "")),
+            examples=[_text(x) for x in examples if _text(x)],
+            fix=_text(p.get("fix")),
+            tip=_text(p.get("tip")),
         ))
     return out[:4]
 
@@ -197,20 +220,27 @@ def build_rubric(parts: dict) -> EssayRubric:
     return EssayRubric(**parts, overall_band=ielts_overall([parts[k].band for k in CRITERIA]))
 
 
-def parse_argument(raw: dict) -> ArgumentFeedback:
+def parse_argument(raw) -> ArgumentFeedback:
+    raw = raw if isinstance(raw, dict) else {}
     comments = []
     for c in raw.get("paragraph_comments") or []:
         try:
-            comments.append(ParagraphComment(paragraph=int(c.get("paragraph", 0)), comment=str(c.get("comment", ""))))
+            comments.append(ParagraphComment(paragraph=int(c.get("paragraph", 0)), comment=_text(c.get("comment"))))
         except (TypeError, ValueError, AttributeError):
             continue
     return ArgumentFeedback(
-        thesis=str(raw.get("thesis", "")),
-        strongest_point=str(raw.get("strongest_point", "")),
-        weakest_point=str(raw.get("weakest_point", "")),
-        missing_counterargument=str(raw.get("missing_counterargument", "")),
+        thesis=_text(raw.get("thesis")),
+        strongest_point=_text(raw.get("strongest_point")),
+        weakest_point=_text(raw.get("weakest_point")),
+        missing_counterargument=_text(raw.get("missing_counterargument")),
         paragraph_comments=comments,
     )
+
+
+def _phrase_pattern(phrase: str) -> str:
+    """The phrase, not cut out of a longer word (the ends that are punctuation match anywhere)."""
+    return (r"(?<!\w)" if re.match(r"\w", phrase) else "") + re.escape(phrase) \
+        + (r"(?!\w)" if re.search(r"\w$", phrase) else "")
 
 
 def _whole_word(phrase: str) -> "re.Pattern[str]":
@@ -365,15 +395,27 @@ class GeminiService:
                     raise
                 logger.warning("Gemini returned malformed JSON; retrying once")
 
+    async def _review_answer(self, prompt: str, label: str, essay_id: str, thinking_budget: int, usable) -> dict:
+        """A review call whose answer must have the expected parts: asked once more if not, then an error.
+        An answer without them must not pass for "no mistakes" or an empty feedback."""
+        for attempt in range(2):
+            data = await self._generate_json(prompt, 0, thinking_budget=thinking_budget, label=label, essay_id=essay_id)
+            if usable(data):
+                return data
+            logger.warning(f"Unusable {label} answer (attempt {attempt + 1}): {str(data)[:200]}")
+        raise GeminiError(f"AI 응답 형식이 잘못되었습니다 ({label})")
+
     def _find_exact_offsets(self, text: str, phrase: str, existing_spans: List[tuple],
                             start: int = 0, end: Optional[int] = None) -> tuple[int, int]:
-        """Offsets of the first occurrence of phrase in text[start:end] that does not overlap existing spans."""
+        """Offsets of the first occurrence of phrase in text[start:end] that does not overlap existing spans.
+        Whole words come first ("at" is not the end of "cat"); a part of a word is only the last resort."""
         if not phrase or not text:
             return -1, -1
         end = len(text) if end is None else end
         window = text[start:end]
-        for flags in (0, re.IGNORECASE):
-            for match in re.finditer(re.escape(phrase), window, flags):
+        for pattern, flags in ((_phrase_pattern(phrase), 0), (_phrase_pattern(phrase), re.IGNORECASE),
+                               (re.escape(phrase), 0), (re.escape(phrase), re.IGNORECASE)):
+            for match in re.finditer(pattern, window, flags):
                 idx, stop = start + match.start(), start + match.end()
                 if not any(not (stop <= s or idx >= e) for s, e in existing_spans):
                     return idx, stop
@@ -390,7 +432,8 @@ class GeminiService:
             a, b = spans[n - 1]
             return self._find_exact_offsets(content, phrase, matched, a, b)
         # No usable sentence number: only a phrase that occurs once can be pinned down.
-        if content.count(phrase) != 1:
+        whole = len(re.findall(_phrase_pattern(phrase), content))
+        if (whole or content.count(phrase)) != 1:
             return -1, -1
         return self._find_exact_offsets(content, phrase, matched)
 
@@ -402,8 +445,8 @@ class GeminiService:
         for item in raw or []:
             if not isinstance(item, dict):
                 continue
-            orig = str(item.get("original_phrase", "")).strip()
-            suggested = str(item.get("suggested_phrase", "")).strip()
+            orig = _text(item.get("original_phrase"))
+            suggested = _text(item.get("suggested_phrase"))
             # Phrase-level fixes only; no-op edits and contraction expansions are not corrections.
             if not orig or len(orig.split()) > MAX_SUGGESTION_WORDS:
                 dropped += 1
@@ -429,9 +472,9 @@ class GeminiService:
                 original_phrase=content[start_idx:end_idx],
                 suggested_phrase=suggested,
                 category=cat,
-                subcategory=item.get("subcategory", "기타 문법"),
+                subcategory=_text(item.get("subcategory")) or "기타 문법",
                 tier=tier,
-                explanation=item.get("explanation", ""),
+                explanation=_text(item.get("explanation")),
                 start_idx=start_idx,
                 end_idx=end_idx,
                 is_applied=False,
@@ -458,7 +501,12 @@ class GeminiService:
             logger.warning("Verification answer had no verdicts; keeping unverified candidates")
             return candidates, [], False
 
-        accepted = {str(v.get("id")) for v in verdicts if isinstance(v, dict) and v.get("valid") is True}
+        judged = {str(v.get("id")) for v in verdicts if isinstance(v, dict)}
+        if not judged & {c.id for c in candidates}:
+            logger.warning("Verification answer judged none of the candidates; keeping unverified candidates")
+            return candidates, [], False
+        accepted = {str(v.get("id")) for v in verdicts
+                    if isinstance(v, dict) and _text(v.get("valid")).lower() == "true"}
         reasons = {str(v.get("id")): str(v.get("reason") or "").strip() for v in verdicts if isinstance(v, dict)}
         kept = [c if c.explanation or not reasons.get(c.id) else c.model_copy(update={"explanation": reasons[c.id]})
                 for c in candidates if c.id in accepted]
@@ -466,7 +514,7 @@ class GeminiService:
 
         patterns: List[RecurringPattern] = []
         for p in data.get("patterns") or []:
-            if not isinstance(p, dict) or not str(p.get("pattern", "")).strip():
+            if not isinstance(p, dict) or not _text(p.get("pattern")):
                 continue
             raw_ids = p.get("ids") or []
             if isinstance(raw_ids, str):
@@ -482,8 +530,8 @@ class GeminiService:
                 pattern=str(p["pattern"]).strip(),
                 count=len(ids),
                 examples=[by_id[i].original_phrase for i in ids],
-                fix=str(p.get("fix", "")),
-                tip=str(p.get("tip", "")),
+                fix=_text(p.get("fix")),
+                tip=_text(p.get("tip")),
             ))
         return kept, patterns[:4], True
 
@@ -495,13 +543,14 @@ class GeminiService:
         if own:
             gec_task = asyncio.create_task(gec_client.correct([content[a:b] for a, b in spans]))
         try:
-            data = await self._generate_json(build_detect_prompt(prompt_text, content, spans), 0,
-                                             thinking_budget=DETECT_THINKING_BUDGET, label="detect", essay_id=essay_id)
+            data = await self._review_answer(
+                build_detect_prompt(prompt_text, content, spans), "detect", essay_id, DETECT_THINKING_BUDGET,
+                usable=lambda d: isinstance(d, dict) and isinstance(d.get("suggestions"), list))
         except BaseException:
             if own:
                 gec_task.cancel()
             raise
-        candidates, dropped = self._candidates(content, spans, data.get("suggestions"))
+        candidates, dropped = self._candidates(content, spans, data["suggestions"])
         main_count = len(candidates)
         corrected = await gec_task
         if corrected is not None:
@@ -565,21 +614,22 @@ class GeminiService:
         """The main call's output: everything except corrections and bands."""
         key_exprs = [
             KeyExpression(
-                expression=normalize_vocab_placeholders(k.get("expression", "").strip()),
-                meaning=k.get("meaning", "").strip(),
-                pos=(k.get("pos") or "idiom").strip(),
-                synonyms=k.get("synonyms", "").strip(),
-                example=clean_vocab_example(k.get("example", "").strip()),
-                explanation=k.get("explanation", "").strip()
+                expression=normalize_vocab_placeholders(_text(k["expression"])),
+                meaning=_text(k.get("meaning")),
+                pos=_text(k.get("pos")) or "idiom",
+                synonyms=_text(k.get("synonyms")),
+                example=clean_vocab_example(_text(k.get("example"))),
+                explanation=_text(k.get("explanation"))
             )
-            for k in data.get("key_expressions", [])
+            for k in data.get("key_expressions") or []
             if isinstance(k, dict) and k.get("expression")
         ]
+        focus = data.get("revision_focus") or []
         return {
-            "overall_feedback": data.get("overall_feedback", ""),
-            "argument": parse_argument(data.get("argument") or {}),
-            "revision_focus": [str(x) for x in (data.get("revision_focus") or []) if str(x).strip()][:3],
-            "upgraded_text": data.get("upgraded_text") or "",
+            "overall_feedback": _text(data.get("overall_feedback")),
+            "argument": parse_argument(data.get("argument")),
+            "revision_focus": [_text(x) for x in (focus if isinstance(focus, list) else [focus]) if _text(x)][:3],
+            "upgraded_text": _text(data.get("upgraded_text")),
             "key_expressions": key_exprs,
         }
 
@@ -601,8 +651,9 @@ class GeminiService:
         stats = {}
 
         async def feedback_branch():
-            data = await self._generate_json(build_main_prompt(type_guide, prompt_text, content), 0,
-                                             thinking_budget=REVIEW_THINKING_BUDGET, label="main", essay_id=essay_id)
+            data = await self._review_answer(
+                build_main_prompt(type_guide, prompt_text, content), "main", essay_id, REVIEW_THINKING_BUDGET,
+                usable=lambda d: isinstance(d, dict) and "overall_feedback" in d and "argument" in d)
             await queue.put(("feedback", self._feedback(data)))
 
         async def errors_branch():
@@ -610,6 +661,8 @@ class GeminiService:
                 essay_id, prompt_text, content, spans)
             stats.update(candidates=len(candidates), dropped=dropped, error_runs=counts)
             kept.sort(key=lambda s: s.start_idx)
+            for s, id_ in zip(kept, correction_ids(essay_id, content, spans, kept)):
+                s.id = id_
             await queue.put(("corrections", {
                 "suggestions": kept,
                 "recurring_patterns": patterns,
@@ -642,8 +695,6 @@ class GeminiService:
 
         corrections, feedback = parts["corrections"], parts["feedback"]
         suggestions = corrections["suggestions"]
-        for s in suggestions:
-            s.id = str(uuid.uuid4())[:8]
         record_metric({
             "label": "summary", "essay_id": essay_id, "seconds": round(time.monotonic() - started, 2),
             "sentences": len(spans), "candidates": stats["candidates"], "dropped_unlocated": stats["dropped"],
@@ -729,17 +780,20 @@ class GeminiService:
                 native="",
                 translation=p["translation"].strip(),
                 native_translation="",
-                explanation=(p.get("explanation") or "").strip(),
-                vocab=[VocabItem(word=v.get("word", ""), meaning=v.get("meaning", ""), pos=v.get("pos", ""))
-                       for v in (p.get("vocab") or [])[:3] if isinstance(v, dict) and v.get("word")],
+                explanation=_text(p.get("explanation")),
+                vocab=[VocabItem(word=_text(v["word"]), meaning=_text(v.get("meaning")), pos=_text(v.get("pos")))
+                       for v in (p["vocab"] if isinstance(p.get("vocab"), list) else [])[:3]
+                       if isinstance(v, dict) and v.get("word")],
             ))
         return pairs
 
     @staticmethod
-    def _complete_pairs(data: dict, indexes: List[int]) -> Optional[dict]:
-        """index -> pair when every sentence has a natural corrected sentence and Korean translation, else None."""
+    def _complete_pairs(data, indexes: List[int]) -> Optional[dict]:
+        """index -> pair when every sentence has a natural corrected sentence and Korean translation, else None.
+        Free models sometimes drop the wrapping {"pairs": [...]}."""
+        rows = data.get("pairs") if isinstance(data, dict) else data
         by_index = {}
-        for p in data.get("pairs", []):
+        for p in rows if isinstance(rows, list) else []:
             try:
                 by_index[int(p.get("index"))] = p
             except (TypeError, ValueError, AttributeError):
@@ -780,13 +834,13 @@ class GeminiService:
         try:
             data = await self._generate_json(prompt, 0.2, free_first=True)
             return {
-                "word": data.get("word", norm_word),
-                "phonetic": data.get("phonetic", ""),
-                "pos": data.get("pos", "idiom"),
-                "meaning": data.get("meaning", "한국어 뜻 분석 중"),
-                "explanation": data.get("explanation", ""),
-                "synonyms": data.get("synonyms", ""),
-                "example": clean_vocab_example(data.get("example", ""))
+                "word": _text(data.get("word")) or norm_word,
+                "phonetic": _text(data.get("phonetic")),
+                "pos": _text(data.get("pos")) or "idiom",
+                "meaning": _text(data.get("meaning")),  # empty: Anki Manager writes one when the card is added
+                "explanation": _text(data.get("explanation")),
+                "synonyms": _text(data.get("synonyms")),
+                "example": clean_vocab_example(_text(data.get("example")))
             }
         except Exception as e:
             logger.error(f"Lookup error for {word}: {e}")
@@ -919,7 +973,7 @@ JSON 응답 규격:
     @staticmethod
     def _rows(data) -> List[dict]:
         """The rows of a model answer; free models sometimes drop the wrapping {"items": [...]}."""
-        rows = data if isinstance(data, list) else (data or {}).get("items", [])
+        rows = data if isinstance(data, list) else (data or {}).get("items") or []
         return [r for r in rows if isinstance(r, dict)]
 
     async def _draft_similar(self, pending: dict, taken: set) -> dict:
@@ -1007,6 +1061,8 @@ JSON 응답 규격:
         for attempt in range(2):
             try:
                 data, _ = await claude_cli.generate_json(prompt, settings.CLAUDE_CARD_MODEL)
+                if isinstance(data, dict) and not isinstance(data.get("items"), list):
+                    raise json.JSONDecodeError(f"no items in the answer: {str(data)[:200]}", "", 0)
                 return self._rows(data)
             except json.JSONDecodeError as e:
                 logger.warning(f"Card preparation answer was not JSON (attempt {attempt + 1}): {e}")
