@@ -3,6 +3,7 @@ extra candidates, and the verifier decides them like any other candidate.
 
 Rules this file pins down:
 - An insertion or deletion is anchored to the next word (the previous one at a sentence end), so every candidate has an original phrase.
+- An apostrophe inside a word is spelling, not punctuation (dont -> don't).
 - Edits that only add or remove punctuation are not candidates (no real errors among them in the 2026-11-24 check).
 - Broken output (a word repeated three times, a letter repeated four times) is not a candidate.
 - A GECToR edit overlapping a main-detector candidate is dropped; the main detector's wording wins.
@@ -50,6 +51,15 @@ def test_punctuation_only_edits_are_skipped_and_spacing_is_fixed():
     spans = spans_of(content)
     out = edits_to_candidates(content, spans, ["Of course , many people agree.", "In particular , the internet is fast."])
     assert [(c["original_phrase"], c["suggested_phrase"]) for c in out] == [("Especially,", "In particular, the")]
+
+
+def test_an_apostrophe_inside_a_word_is_a_correction_and_a_quotation_mark_is_not():
+    content = "I dont know its fine. The students work is good. It is a word. I don’t agree. The ‘best’ way."
+    spans = spans_of(content)
+    out = edits_to_candidates(content, spans, [
+        "I don't know it's fine.", "The student's work is good.", "It is a 'word'.", "I don't agree.", "The 'best' way."])
+    assert [(c["original_phrase"], c["suggested_phrase"]) for c in out] == [
+        ("dont", "don't"), ("its", "it's"), ("students", "student's")]
 
 
 @pytest.mark.parametrize("bad", ["reading books to win against against against new tech.", "consider otherssss opinions."])

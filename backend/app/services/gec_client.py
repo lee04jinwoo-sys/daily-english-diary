@@ -16,7 +16,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_PUNCT = re.compile(r"[^\w\s]")
+_PUNCT = re.compile(r"[^\w\s']")
 
 
 async def correct(sentences: List[str]) -> Optional[List[str]]:
@@ -41,6 +41,13 @@ def _detok(text: str) -> str:
     """GECToR writes inserted punctuation as separate tokens ('In particular , the')."""
     text = re.sub(r"\s+([,.;:!?])", r"\1", text)
     return re.sub(r"\s+('s|n't|'re|'ve|'ll|'d|'m)\b", r"\1", text)
+
+
+def _bare_words(text: str) -> List[str]:
+    """The words without punctuation, to see whether an edit changed more than that. An apostrophe inside a word is
+    spelling (dont/don't, students/student's), one at its end can be a quotation mark; curly equals straight."""
+    words = (w.strip("'") for w in _PUNCT.sub("", text.replace("\u2019", "'").replace("\u2018", "'")).split())
+    return [w for w in words if w]
 
 
 def _broken(text: str) -> bool:
@@ -79,7 +86,7 @@ def edits_to_candidates(content: str, spans: List[tuple], corrected: List[str]) 
             suggested = _detok(" ".join(new_words))
             if not suggested or suggested == original:
                 continue
-            if _PUNCT.sub("", original).split() == _PUNCT.sub("", suggested).split():
+            if _bare_words(original) == _bare_words(suggested):
                 continue                      # only punctuation changed
             out.append({"sentence": n, "original_phrase": original, "suggested_phrase": suggested,
                         "start_idx": a + start, "end_idx": a + end, "category": "Grammar",
