@@ -91,6 +91,7 @@ async def _get_or_create_pairs(essay_id: str) -> List[SentencePair]:
         pairs = await gemini_service.generate_sentence_pairs(essay.review)
     except GeminiError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"문장별 대조 생성에 실패했습니다: {e}")
-    essay.review.sentence_pairs = pairs
-    await essay_service.save_sentence_pairs(essay_id, essay.review)
+    if not await essay_service.save_sentence_pairs(essay_id, essay.review, pairs):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="그사이 첨삭이 새로 저장되었습니다. 문장별 대조를 다시 열어주세요.")
     return pairs

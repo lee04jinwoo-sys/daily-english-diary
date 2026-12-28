@@ -14,7 +14,7 @@ from app.schemas.essay import (
     EssayResponse,
     EssayUpdateRequest,
 )
-from app.schemas.review import ReviewResponse, SuggestionItem
+from app.schemas.review import ReviewResponse, SentencePair, SuggestionItem
 from app.services.grammar_metrics import grammar_metrics
 
 logger = logging.getLogger(__name__)
@@ -108,22 +108,48 @@ class EssayService:
                                  topic_id=src.topic_id)
         return await self.create(req, content=src.content, revision_of=src.id)
 
-    async def save_review(self, essay_id: str, content: str, review: ReviewResponse) -> None:
+    async def save_review(self, essay_id: str, reviewed_text: str, review: ReviewResponse, text_before: str) -> bool:
+        """Store a finished review with its corrections; False when the essay was deleted meanwhile.
+
+        A review takes minutes and the user may go on writing, so the essay's own text is never replaced: the
+        reviewed text is in review.original_text. Only an essay that had no text when the review started
+        (text_before) and still has none gets the reviewed text.
+        """
         async with _connect() as db:
-            await db.execute(
-                """UPDATE essays SET content = ?, word_count = ?, overall_band = ?, review_json = ?, updated_at = ?
-                   WHERE id = ?""",
-                (content, _count_words(content), review.rubric.overall_band if review.rubric else None, review.model_dump_json(),
+            cur = await db.execute(
+                "UPDATE essays SET overall_band = ?, review_json = ?, updated_at = ? WHERE id = ?",
+                (review.rubric.overall_band if review.rubric else None, review.model_dump_json(),
                  datetime.datetime.now().isoformat(), essay_id),
             )
+            if cur.rowcount == 0:
+                return False
+            if not text_before.strip():
+                await db.execute("UPDATE essays SET content = ?, word_count = ? WHERE id = ? AND content = ?",
+                                 (reviewed_text, _count_words(reviewed_text), essay_id, text_before))
+            await self._write_suggestions(db, essay_id, review.suggestions)
             await db.commit()
-        await self.save_suggestions(essay_id, review.suggestions)
+        return True
 
-    async def save_sentence_pairs(self, essay_id: str, review: ReviewResponse) -> None:
-        """Store generated sentence pairs inside the existing review without touching anything else."""
+    async def save_sentence_pairs(self, essay_id: str, review: ReviewResponse, pairs: List[SentencePair]) -> bool:
+        """Store generated sentence pairs inside the review they were made from, touching nothing else.
+
+        False when the essay has another review by now (or is gone): its pairs would not fit.
+        """
+        def made_from(text, suggestions):
+            return text, [(s.get("id"), s["original_phrase"], s["suggested_phrase"]) for s in suggestions]
+
         async with _connect() as db:
-            await db.execute("UPDATE essays SET review_json = ? WHERE id = ?", (review.model_dump_json(), essay_id))
+            await db.execute("BEGIN IMMEDIATE")  # nothing can change the review between reading and writing it
+            row = await (await db.execute("SELECT review_json FROM essays WHERE id = ?", (essay_id,))).fetchone()
+            stored = json.loads(row[0]) if row and row[0] else None
+            if not stored or made_from(stored["original_text"], stored.get("suggestions") or []) != made_from(
+                    review.original_text, [s.model_dump() for s in review.suggestions]):
+                return False
+            stored["sentence_pairs"] = [p.model_dump() for p in pairs]
+            await db.execute("UPDATE essays SET review_json = ? WHERE id = ?",
+                             (json.dumps(stored, ensure_ascii=False), essay_id))
             await db.commit()
+        return True
 
     async def toggle_complete(self, essay_id: str) -> Optional[EssayResponse]:
         async with _connect() as db:
@@ -180,18 +206,23 @@ class EssayService:
         return (row[0], row[1]) if row else (None, None)
 
     async def save_suggestions(self, essay_id: str, suggestions: List[SuggestionItem]) -> None:
-        now = datetime.datetime.now().isoformat()
         async with _connect() as db:
-            await db.execute("DELETE FROM essay_suggestions WHERE essay_id = ?", (essay_id,))
-            for s in suggestions:
-                await db.execute(
-                    """INSERT INTO essay_suggestions (id, essay_id, original_phrase, suggested_phrase, category,
-                           subcategory, tier, explanation, start_idx, end_idx, is_applied, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (s.id or uuid.uuid4().hex[:8], essay_id, s.original_phrase, s.suggested_phrase, s.category,
-                     s.subcategory, s.tier, s.explanation, s.start_idx, s.end_idx, int(s.is_applied), now),
-                )
+            await self._write_suggestions(db, essay_id, suggestions)
             await db.commit()
+
+    @staticmethod
+    async def _write_suggestions(db: aiosqlite.Connection, essay_id: str, suggestions: List[SuggestionItem]) -> None:
+        """Replace the essay's corrections; the caller commits."""
+        now = datetime.datetime.now().isoformat()
+        await db.execute("DELETE FROM essay_suggestions WHERE essay_id = ?", (essay_id,))
+        for s in suggestions:
+            await db.execute(
+                """INSERT INTO essay_suggestions (id, essay_id, original_phrase, suggested_phrase, category,
+                       subcategory, tier, explanation, start_idx, end_idx, is_applied, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (s.id or uuid.uuid4().hex[:8], essay_id, s.original_phrase, s.suggested_phrase, s.category,
+                 s.subcategory, s.tier, s.explanation, s.start_idx, s.end_idx, int(s.is_applied), now),
+            )
 
     async def get_suggestions(self, essay_id: str) -> List[SuggestionItem]:
         async with _connect() as db:

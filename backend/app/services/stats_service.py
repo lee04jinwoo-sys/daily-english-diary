@@ -93,7 +93,7 @@ class StatsService:
             essays = await (await db.execute("SELECT * FROM essays ORDER BY created_at")).fetchall()
             sugs = await (await db.execute(
                 "SELECT essay_id, category, subcategory, tier, original_phrase, suggested_phrase, explanation "
-                "FROM essay_suggestions")).fetchall()
+                "FROM essay_suggestions WHERE essay_id IN (SELECT id FROM essays)")).fetchall()
 
         tier_counts: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
         category_counts: Dict[str, int] = defaultdict(int)

@@ -12,6 +12,8 @@ from app.services.gemini_service import GeminiError, gemini_service
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/review", tags=["Review"])
 
+_DELETED = "첨삭하는 동안 에세이가 삭제되어 결과를 저장하지 않았습니다."
+
 
 async def _essay_for(req: ReviewRequest):
     essay = await essay_service.get(req.essay_id)
@@ -40,7 +42,8 @@ async def review_essay(req: ReviewRequest):
             detail=f"AI 첨삭에 실패했습니다. 잠시 후 다시 시도해주세요: {str(e)}",
         )
 
-    await essay_service.save_review(essay.id, req.content, result)
+    if not await essay_service.save_review(essay.id, req.content, result, text_before=essay.content):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_DELETED)
     return result
 
 
@@ -56,8 +59,10 @@ async def review_essay_stream(req: ReviewRequest):
         try:
             async for event, data in gemini_service.review_essay_events(
                     essay.id, essay.prompt, essay.essay_type, req.content):
-                if event == "done":
-                    await essay_service.save_review(essay.id, req.content, data)
+                if event == "done" and not await essay_service.save_review(
+                        essay.id, req.content, data, text_before=essay.content):
+                    yield json.dumps({"event": "error", "detail": _DELETED}, ensure_ascii=False) + "\n"
+                    return
                 yield json.dumps({"event": event, "data": jsonable_encoder(data)}, ensure_ascii=False) + "\n"
         except Exception as e:
             logger.error(f"Stream error in review: {e}", exc_info=True)
