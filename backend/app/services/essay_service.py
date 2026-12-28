@@ -2,7 +2,7 @@ import datetime
 import json
 import logging
 import uuid
-from typing import List, Optional
+from typing import List, Optional, Union
 
 import aiosqlite
 
@@ -64,7 +64,7 @@ class EssayService:
                 """INSERT INTO essays (id, date, topic_id, prompt, essay_type, category, content, word_count,
                                        revision_of, created_at, updated_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (essay_id, now.strftime("%Y-%m-%d"), req.topic_id, req.prompt.strip(), req.essay_type, category,
+                (essay_id, req.date or now.strftime("%Y-%m-%d"), req.topic_id, req.prompt.strip(), req.essay_type, category,
                  content, _count_words(content), revision_of, now.isoformat(), now.isoformat()),
             )
             await db.commit()
@@ -99,13 +99,13 @@ class EssayService:
                 return None
         return await self.get(essay_id)
 
-    async def revise(self, essay_id: str) -> Optional[EssayResponse]:
+    async def revise(self, essay_id: str, today: Optional[str] = None) -> Optional[EssayResponse]:
         """Start a rewrite of the same prompt, pre-filled with the previous draft."""
         src = await self.get(essay_id)
         if not src:
             return None
         req = EssayCreateRequest(prompt=src.prompt, essay_type=src.essay_type, category=src.category,
-                                 topic_id=src.topic_id)
+                                 topic_id=src.topic_id, date=today)
         return await self.create(req, content=src.content, revision_of=src.id)
 
     async def save_review(self, essay_id: str, reviewed_text: str, review: ReviewResponse, text_before: str) -> bool:
@@ -167,7 +167,7 @@ class EssayService:
             await db.commit()
             return cur.rowcount > 0
 
-    async def list(self) -> EssayListResponse:
+    async def list(self, today: Optional[str] = None) -> EssayListResponse:
         async with _connect() as db:
             db.row_factory = aiosqlite.Row
             rows = await (await db.execute("SELECT * FROM essays ORDER BY created_at DESC")).fetchall()
@@ -191,7 +191,7 @@ class EssayService:
                 **review_summary(r["review_json"]),
             ))
         written_dates = {i.date for i in items if i.word_count > 0}
-        return EssayListResponse(essays=items, total_count=len(items), streak=current_streak(written_dates))
+        return EssayListResponse(essays=items, total_count=len(items), streak=current_streak(written_dates, today))
 
     async def used_topic_ids(self) -> set:
         async with _connect() as db:
@@ -273,8 +273,11 @@ def review_summary(review_json: Optional[str]) -> dict:
     }
 
 
-def current_streak(dates: set, today: Optional[datetime.date] = None) -> int:
-    """Consecutive writing days ending today (or yesterday, so the streak survives until tonight)."""
+def current_streak(dates: set, today: Union[datetime.date, str, None] = None) -> int:
+    """Consecutive writing days ending today (or yesterday, so the streak survives until tonight).
+    `today` is the user's day; the server's day if missing."""
+    if isinstance(today, str):
+        today = datetime.date.fromisoformat(today)
     today = today or datetime.date.today()
     day = today if today.isoformat() in dates else today - datetime.timedelta(days=1)
     streak = 0

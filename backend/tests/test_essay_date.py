@@ -46,7 +46,7 @@ async def test_other_updates_do_not_touch_the_date(client):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("bad", ["", "yesterday", "2026-13-01", "2026-02-30", "26-1-1", "2026/11/21", "2026-11-21T10:00"])
+@pytest.mark.parametrize("bad", ["", "yesterday", "2026-13-01", "2026-02-30", "26-1-1", "2026/11/21", "2026-11-21T10:00", "0025-11-05"])
 async def test_a_malformed_or_impossible_date_is_rejected(client, bad):
     essay_id = await new_essay(client)
     res = await client.patch(f"/api/essays/{essay_id}", json={"date": bad})
@@ -55,11 +55,36 @@ async def test_a_malformed_or_impossible_date_is_rejected(client, bad):
 
 
 @pytest.mark.anyio
-async def test_today_is_allowed_and_tomorrow_is_not(client):
+async def test_the_future_is_refused_but_not_the_day_of_a_user_ahead_of_the_server(client):
     essay_id = await new_essay(client)
     assert (await client.patch(f"/api/essays/{essay_id}", json={"date": TODAY.isoformat()})).status_code == 200
-    tomorrow = (TODAY + datetime.timedelta(days=1)).isoformat()
-    assert (await client.patch(f"/api/essays/{essay_id}", json={"date": tomorrow})).status_code == 422
+    # Where the user lives it can already be the server's tomorrow; two days ahead is nobody's today.
+    assert (await client.patch(f"/api/essays/{essay_id}", json={"date": days_ago(-1)})).status_code == 200
+    assert (await client.patch(f"/api/essays/{essay_id}", json={"date": days_ago(-2)})).status_code == 422
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("offset", [1, -1])
+async def test_new_essays_and_rewrites_get_the_users_day_not_the_servers(client, offset):
+    day = days_ago(offset)
+    e = (await client.post("/api/essays", json={"prompt": "Work?", "essay_type": "free", "date": day})).json()
+    assert e["date"] == day
+    assert (await client.post(f"/api/essays/{e['id']}/revise", params={"today": day})).json()["date"] == day
+    # without it (other callers) the server's day is used
+    assert (await client.post(f"/api/essays/{e['id']}/revise")).json()["date"] == TODAY.isoformat()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("url,field", [("/api/essays", "streak"), ("/api/stats", "current_streak")])
+async def test_the_streak_is_counted_from_the_users_day(client, url, field):
+    for n in (1, 2):
+        essay_id = await new_essay(client)
+        await client.patch(f"/api/essays/{essay_id}", json={"date": days_ago(n)})
+    assert (await client.get(url, params={"today": days_ago(0)})).json()[field] == 2
+    # the server is a day behind the user, who last wrote the day before yesterday
+    assert (await client.get(url, params={"today": days_ago(-1)})).json()[field] == 0
+    assert (await client.get(url)).json()[field] == 2
+    assert (await client.get(url, params={"today": "x"})).status_code == 422
 
 
 @pytest.mark.anyio

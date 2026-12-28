@@ -20,6 +20,7 @@ import { AnkiCardModal } from './components/anki/AnkiCardModal';
 import { GrammarCardModal } from './components/anki/GrammarCardModal';
 import { GrammarCardDraft } from './utils/cardText';
 import { EssaySaver, SaveState } from './utils/essaySaver';
+import { localDateString } from './utils/dates';
 import { DARK_QUERY, ThemePref, loadThemePref, nextThemePref, resolveTheme, saveThemePref } from './utils/theme';
 import { EssayCalendar } from './components/calendar/EssayCalendar';
 import { StatsDashboard } from './components/stats/StatsDashboard';
@@ -244,6 +245,10 @@ export function App() {
   // The day the essay counts for (calendar, streak). Saved at once; the sidebar and streak are reloaded.
   const handleDateChange = async (date: string) => {
     if (!currentEssay || date === currentEssay.date) return;
+    if (date > localDateString()) {
+      showToast('미래 날짜로는 바꿀 수 없습니다.');
+      return;
+    }
     const id = currentEssay.id;
     try {
       const updated = await api.updateEssay(id, { date });

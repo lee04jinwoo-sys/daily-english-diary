@@ -1,7 +1,7 @@
 import datetime
 import re
-from typing import Dict, List, Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, Dict, List, Literal, Optional
+from pydantic import AfterValidator, BaseModel, Field
 
 from app.schemas.review import GrammarMetrics, ReviewResponse
 
@@ -11,33 +11,38 @@ EssayType = Literal["agree_disagree", "discuss_both", "adv_disadv", "problem_sol
 EssayCategory = Literal["ielts", "general", "domain", "issues", "free"]
 
 
+def _real_day(v: str) -> str:
+    """A YYYY-MM-DD day up to the user's today. The user's day can be one ahead of the server's (the server's
+    clock may run in another time zone), so the server's tomorrow is accepted; the app itself stops at today."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise ValueError("날짜는 YYYY-MM-DD 형식이어야 합니다.")
+    try:
+        day = datetime.date.fromisoformat(v)
+    except ValueError:
+        raise ValueError("존재하지 않는 날짜입니다.")
+    if day > datetime.date.today() + datetime.timedelta(days=1):
+        raise ValueError("미래 날짜로는 바꿀 수 없습니다.")
+    if day.year < 2000:  # a year that was not typed to the end, e.g. 0025
+        raise ValueError("연도를 네 자리로 입력해주세요.")
+    return v
+
+
+Day = Annotated[str, AfterValidator(_real_day)]
+
+
 class EssayCreateRequest(BaseModel):
     prompt: str = Field(..., min_length=3, description="Essay question (from the bank or the user's own)")
     essay_type: EssayType = "free"
     category: Optional[EssayCategory] = None
     topic_id: Optional[str] = Field(default=None, description="Topic bank id; None for a free topic")
+    date: Optional[Day] = Field(default=None, description="The user's local day; the server's day if missing")
 
 
 class EssayUpdateRequest(BaseModel):
     content: Optional[str] = None
     prompt: Optional[str] = None
     writing_seconds: Optional[int] = Field(default=None, ge=0, description="Active writing time; never decreases")
-    date: Optional[str] = Field(default=None, description="Day the essay counts for (YYYY-MM-DD, not in the future)")
-
-    @field_validator("date")
-    @classmethod
-    def _real_past_or_today(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-            raise ValueError("날짜는 YYYY-MM-DD 형식이어야 합니다.")
-        try:
-            day = datetime.date.fromisoformat(v)
-        except ValueError:
-            raise ValueError("존재하지 않는 날짜입니다.")
-        if day > datetime.date.today():
-            raise ValueError("미래 날짜로는 바꿀 수 없습니다.")
-        return v
+    date: Optional[Day] = Field(default=None, description="Day the essay counts for (YYYY-MM-DD, not in the future)")
 
 
 class EssayResponse(BaseModel):

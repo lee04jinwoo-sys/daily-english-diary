@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Essay, ESSAY_TYPE_LABELS, CATEGORY_LABELS } from '../../types/essay';
 import { Calendar, RotateCcw } from 'lucide-react';
 import { localDateString } from '../../utils/dates';
@@ -12,6 +12,13 @@ interface EssayPromptHeaderProps {
 
 export const EssayPromptHeader: React.FC<EssayPromptHeaderProps> = ({ essay, onPromptChange, onDateChange, previousErrors }) => {
   const isFree = essay.essay_type === 'free';
+  // The date being entered. While it is typed the field passes through real but wrong days (0002-11-05 on the
+  // way to 2026-11-05), so it is saved only when the field is left or Enter is pressed.
+  const [dateDraft, setDateDraft] = useState<string | null>(null);
+  const commitDate = () => {
+    setDateDraft(null); // an empty or refused date goes back to the stored one
+    if (dateDraft && dateDraft !== essay.date) onDateChange(dateDraft);
+  };
 
   return (
     <div className="space-y-2">
@@ -30,11 +37,13 @@ export const EssayPromptHeader: React.FC<EssayPromptHeaderProps> = ({ essay, onP
           <input
             type="date"
             aria-label="에세이 날짜"
-            value={essay.date}
+            value={dateDraft ?? essay.date}
             max={localDateString()}
-            onChange={(e) => {
-              // fires only for a complete date; an empty value means the field was cleared
-              if (e.target.value && e.target.value !== essay.date) onDateChange(e.target.value);
+            onChange={(e) => setDateDraft(e.target.value)}
+            onBlur={commitDate}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitDate();
+              if (e.key === 'Escape') setDateDraft(null);
             }}
             className="bg-transparent text-[11px] text-ss-muted hover:text-ss-fg cursor-pointer tabular-nums rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-focus"
           />

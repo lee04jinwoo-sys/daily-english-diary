@@ -1,9 +1,9 @@
 import asyncio
 from collections import defaultdict
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, HTTPException, status
 
-from app.schemas.essay import EssayCreateRequest, EssayListResponse, EssayResponse, EssayUpdateRequest
+from app.schemas.essay import Day, EssayCreateRequest, EssayListResponse, EssayResponse, EssayUpdateRequest
 from app.schemas.review import SentencePair, SuggestionItem
 from app.services.gemini_service import GeminiError, gemini_service
 from app.services.essay_service import essay_service
@@ -19,8 +19,9 @@ def _not_found(essay_id: str) -> HTTPException:
 
 
 @router.get("", response_model=EssayListResponse)
-async def list_essays():
-    return await essay_service.list()
+async def list_essays(today: Optional[Day] = None):
+    """All essays, newest first. `today` is the user's local day, which the streak is counted from."""
+    return await essay_service.list(today)
 
 
 @router.post("", response_model=EssayResponse)
@@ -45,8 +46,8 @@ async def update_essay(essay_id: str, req: EssayUpdateRequest):
 
 
 @router.post("/{essay_id}/revise", response_model=EssayResponse)
-async def revise_essay(essay_id: str):
-    essay = await essay_service.revise(essay_id)
+async def revise_essay(essay_id: str, today: Optional[Day] = None):
+    essay = await essay_service.revise(essay_id, today)
     if not essay:
         raise _not_found(essay_id)
     return essay

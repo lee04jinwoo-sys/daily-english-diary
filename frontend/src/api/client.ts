@@ -14,6 +14,7 @@ import {
   CardPreviewResponse,
   StatsResponse
 } from '../types/essay';
+import { localDateString } from '../utils/dates';
 
 const API_BASE = '/api';
 
@@ -52,12 +53,14 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   // Essays
-  getEssays: () => fetchJson<EssayListResponse>('/essays'),
+  // `today` / `date`: the day on the user's clock. The server may run in another time zone, where a new day
+  // begins hours earlier or later.
+  getEssays: () => fetchJson<EssayListResponse>(`/essays?today=${localDateString()}`),
   getEssay: (id: string) => fetchJson<Essay>(`/essays/${id}`),
   createEssay: (data: { prompt: string; essay_type: EssayType; category?: EssayCategory; topic_id?: string | null }) =>
     fetchJson<Essay>('/essays', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, date: localDateString() }),
     }),
   updateEssay: (
     id: string,
@@ -74,7 +77,7 @@ export const api = {
     });
   },
   reviseEssay: (id: string) =>
-    fetchJson<Essay>(`/essays/${id}/revise`, { method: 'POST' }),
+    fetchJson<Essay>(`/essays/${id}/revise?today=${localDateString()}`, { method: 'POST' }),
   deleteEssay: (id: string) =>
     fetchJson<{ success: boolean }>(`/essays/${id}`, { method: 'DELETE' }),
   toggleEssayComplete: (id: string) =>
@@ -232,7 +235,7 @@ export const api = {
       body: JSON.stringify(data),
     }),
   // Stats
-  getStats: () => fetchJson<StatsResponse>('/stats'),
+  getStats: () => fetchJson<StatsResponse>(`/stats?today=${localDateString()}`),
 
   // Anki card existence check
   checkExistingCards: (data: { sentences: string[]; words: string[] }) =>

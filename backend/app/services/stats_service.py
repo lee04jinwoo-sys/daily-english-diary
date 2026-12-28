@@ -87,7 +87,7 @@ def _sentence_count(text: str) -> int:
 
 
 class StatsService:
-    async def get_stats(self) -> StatsResponse:
+    async def get_stats(self, today: Optional[str] = None) -> StatsResponse:
         async with aiosqlite.connect(settings.DATABASE_PATH) as db:
             db.row_factory = aiosqlite.Row
             essays = await (await db.execute("SELECT * FROM essays ORDER BY created_at")).fetchall()
@@ -155,7 +155,7 @@ class StatsService:
         written = set(activity)
         return StatsResponse(
             total_essays=sum(a.essay_count for a in activity.values()),
-            current_streak=current_streak(written),
+            current_streak=current_streak(written, today),
             max_streak=max_streak(written),
             total_words=total_words,
             total_sentences=total_sentences,

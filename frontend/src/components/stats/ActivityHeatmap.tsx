@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { DailyActivity } from '../../types/essay';
+import { lastWeeks } from '../../utils/dates';
 import { Calendar } from 'lucide-react';
 
 interface ActivityHeatmapProps {
@@ -7,49 +8,18 @@ interface ActivityHeatmapProps {
 }
 
 export const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ dailyActivity }) => {
-  // Generate last 16 weeks (112 days) up to today
+  // The last 16 weeks up to today
   const { weeks, monthLabels } = useMemo(() => {
-    const today = new Date();
-    const days: Array<{ dateStr: string; dayOfWeek: number; activity?: DailyActivity }> = [];
-
-    // 16 weeks * 7 days = 112 days
-    const totalDays = 16 * 7;
-    const startDay = new Date(today);
-    startDay.setDate(today.getDate() - totalDays + (6 - today.getDay()));
-
-    for (let i = 0; i < totalDays; i++) {
-      const cur = new Date(startDay);
-      cur.setDate(startDay.getDate() + i);
-      const yyyy = cur.getFullYear();
-      const mm = String(cur.getMonth() + 1).padStart(2, '0');
-      const dd = String(cur.getDate()).padStart(2, '0');
-      const dateStr = `${yyyy}-${mm}-${dd}`;
-
-      days.push({
-        dateStr,
-        dayOfWeek: cur.getDay(),
-        activity: dailyActivity[dateStr],
-      });
-    }
-
-    // Split into columns of 7 days
-    const weekCols: Array<typeof days> = [];
-    for (let i = 0; i < days.length; i += 7) {
-      weekCols.push(days.slice(i, i + 7));
-    }
-
-    // Month labels
+    const weekCols = lastWeeks(new Date(), 16);
     const labels: Array<{ text: string; colIndex: number }> = [];
     let lastMonth = -1;
     weekCols.forEach((col, idx) => {
-      const firstDay = new Date(col[0].dateStr);
-      const m = firstDay.getMonth();
+      const m = Number(col[0]!.slice(5, 7)); // a week's Sunday is never after today
       if (m !== lastMonth) {
-        labels.push({ text: `${m + 1}월`, colIndex: idx });
+        labels.push({ text: `${m}월`, colIndex: idx });
         lastMonth = m;
       }
     });
-
     return { weeks: weekCols, monthLabels: labels };
   }, [dailyActivity]);
 
@@ -115,15 +85,16 @@ export const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ dailyActivity 
             <div className="flex space-x-1">
               {weeks.map((col, cIdx) => (
                 <div key={cIdx} className="flex flex-col space-y-1">
-                  {col.map((day) => {
-                    const act = day.activity;
+                  {col.map((day, dIdx) => {
+                    if (!day) return <div key={dIdx} className="w-3.5 h-3.5" />;
+                    const act = dailyActivity[day];
                     const tooltipText = act && act.word_count > 0
-                      ? `${day.dateStr}: ${act.essay_count}편, ${act.word_count}단어${act.best_errors_per_100 != null ? ` (100단어당 오류 최소 ${act.best_errors_per_100.toFixed(1)})` : ''}`
-                      : `${day.dateStr}: 에세이 없음`;
+                      ? `${day}: ${act.essay_count}편, ${act.word_count}단어${act.best_errors_per_100 != null ? ` (100단어당 오류 최소 ${act.best_errors_per_100.toFixed(1)})` : ''}`
+                      : `${day}: 에세이 없음`;
 
                     return (
                       <div
-                        key={day.dateStr}
+                        key={day}
                         title={tooltipText}
                         className={`w-3.5 h-3.5 rounded-[3px] border transition-transform hover:scale-125 cursor-pointer ${getColorClass(
                           act

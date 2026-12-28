@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DailyActivity, StatsResponse } from '../../types/essay';
 import { StreakWidget } from './StreakWidget';
+import { localDateString } from '../../utils/dates';
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -121,7 +122,7 @@ export const EssayCalendar: React.FC<EssayCalendarProps> = ({
 
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
             const activity: DailyActivity | undefined = activityMap[dateStr];
-            const isToday = new Date().toISOString().slice(0, 10) === dateStr;
+            const isToday = localDateString() === dateStr;
             const isSelected = currentDate === dateStr;
 
             const hasWritten = Boolean(activity && activity.reviewed);
