@@ -167,6 +167,15 @@ class EssayService:
             await db.commit()
             return cur.rowcount > 0
 
+    async def search(self, query: str) -> List[str]:
+        """Ids of the essays whose text contains the query (any case, any line breaks)."""
+        def plain(text: Optional[str]) -> str:
+            return " ".join((text or "").split()).lower()
+
+        async with _connect() as db:
+            rows = await (await db.execute("SELECT id, content FROM essays")).fetchall()
+        return [id_ for id_, content in rows if plain(query) in plain(content)]
+
     async def list(self, today: Optional[str] = None) -> EssayListResponse:
         async with _connect() as db:
             db.row_factory = aiosqlite.Row

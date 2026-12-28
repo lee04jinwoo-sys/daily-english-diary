@@ -41,3 +41,15 @@ async def test_a_damaged_review_does_not_break_the_list(client, monkeypatch):
     listing = res.json()
     assert item_of(listing, other["id"])["metrics"] is None
     assert item_of(listing, essay_id)["metrics"] is None and item_of(listing, essay_id)["correction_count"] == 0
+
+
+@pytest.mark.anyio
+async def test_search_covers_the_whole_text_not_only_the_preview(client):
+    ids = []
+    for content in ("word " * 40 + "The Zebra\ncrossed the road.", "Nothing here."):
+        e = (await client.post("/api/essays", json={"prompt": "Work?", "essay_type": "free"})).json()
+        await client.patch(f"/api/essays/{e['id']}", json={"content": content})
+        ids.append(e["id"])
+    assert (await client.get("/api/essays/search", params={"q": "zebra crossed"})).json() == [ids[0]]
+    assert (await client.get("/api/essays/search", params={"q": "100%"})).json() == []
+    assert (await client.get("/api/essays/search", params={"q": ""})).status_code == 422

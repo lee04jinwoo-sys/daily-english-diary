@@ -8,6 +8,7 @@ from app.schemas.review import SuggestionItem
 # non-lowercase character follow, so a question quoted inside a sentence, "3.5", "U.S. last year"
 # or a title such as "Mr. Kim" do not cut it into fragments. A newline always ends a sentence.
 _CLOSERS = "\"')]\u201d\u2019"
+_COMPLETE = re.compile("^[\"'(\\[\u201c\u2018]?[A-Z0-9].*[.!?][\"')\\]\u201d\u2019]*$", re.DOTALL)
 _ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "e.g", "i.e", "cf"}
 
 
@@ -85,3 +86,18 @@ def apply_suggestions(text: str, suggestions: Iterable[SuggestionItem], tiers=("
         pos = s.end_idx
     out.append(text[pos:end])
     return "".join(out)
+
+
+def corrected_sentence(text: str, suggestions: Iterable[SuggestionItem], start_idx: int, end_idx: int) -> str | None:
+    """The whole sentence around one suggestion with that fix and the sentence's other accuracy/idiom fixes
+    applied, or None when it is not exactly one complete sentence (frontend utils/cardText.ts does the same)."""
+    for start, end in split_sentences(text):
+        if not (start <= start_idx < end_idx <= end):
+            continue
+        fix = [s for s in suggestions if (s.start_idx, s.end_idx) == (start_idx, end_idx)][:1]
+        others = [s for s in suggestions if s.tier in ("accuracy", "idiom") and (s.end_idx <= start_idx or s.start_idx >= end_idx)]
+        if not fix or text[start_idx:end_idx] != fix[0].original_phrase:
+            return None
+        sentence = apply_suggestions(text, fix + others, ("accuracy", "idiom", "style"), start, end).strip()
+        return sentence if _COMPLETE.search(sentence) and len(split_sentences(sentence)) == 1 else None
+    return None

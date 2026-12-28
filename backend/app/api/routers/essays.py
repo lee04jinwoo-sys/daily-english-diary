@@ -1,7 +1,7 @@
 import asyncio
 from collections import defaultdict
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from app.schemas.essay import Day, EssayCreateRequest, EssayListResponse, EssayResponse, EssayUpdateRequest
 from app.schemas.review import SentencePair, SuggestionItem
@@ -22,6 +22,12 @@ def _not_found(essay_id: str) -> HTTPException:
 async def list_essays(today: Optional[Day] = None):
     """All essays, newest first. `today` is the user's local day, which the streak is counted from."""
     return await essay_service.list(today)
+
+
+@router.get("/search", response_model=List[str])
+async def search_essays(q: str = Query(min_length=1)):
+    """Ids of the essays whose whole text contains q (the list only carries the first 80 characters)."""
+    return await essay_service.search(q)
 
 
 @router.post("", response_model=EssayResponse)

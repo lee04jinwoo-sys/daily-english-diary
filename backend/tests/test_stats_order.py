@@ -5,6 +5,8 @@
 - Two essays written on the same day are two points, not one merged day.
 - Averages are over essays.
 """
+import sqlite3
+
 import pytest
 
 from app.services.gemini_service import gemini_service
@@ -45,3 +47,54 @@ async def test_trends_are_per_essay_and_numbered_in_writing_order(client, monkey
     assert t[0]["date"] == t[1]["date"]                                 # same day, still two points
     assert [w["number"] for w in s["writing_trends"]] == [1, 3]
     assert s["avg_error_density"] == 5.5                                # mean over essays
+
+
+@pytest.mark.anyio
+async def test_words_added_after_the_review_do_not_make_errors_look_rarer(client, monkeypatch):
+    essay_id = await essay(client, monkeypatch, 10, n_errors=1)        # 50 words, 1 error
+    await client.patch(f"/api/essays/{essay_id}", json={"content": text(40)})   # 200 words, not reviewed again
+    s = (await client.get("/api/stats")).json()
+    assert s["essay_trends"][0]["error_density"] == s["essay_trends"][0]["accuracy_density"] == 2.0
+    assert s["avg_error_density"] == 2.0
+    w = s["writing_trends"][0]
+    assert w["error_density"] == w["accuracy_density"] == 2.0
+    # speed still counts every word: the writing time covers them too
+    assert (w["word_count"], w["wpm"], s["essay_trends"][0]["word_count"]) == (200, 20.0, 200)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("damaged", ['{"original_text": "cut o', "[1, 2]", '"text"', "5", '{"suggestions": 5, "original_text": 7}'])
+async def test_a_damaged_review_does_not_stop_the_statistics(client, monkeypatch, fresh_db, damaged):
+    broken = await essay(client, monkeypatch, 10, n_errors=1)
+    good = await essay(client, monkeypatch, 20, n_errors=2)
+    with sqlite3.connect(fresh_db) as con:
+        con.execute("UPDATE essays SET review_json = ? WHERE id = ?", (damaged, broken))
+    res = await client.get("/api/stats")
+    assert res.status_code == 200
+    s = res.json()
+    assert s["total_essays"] == 2 and good in [t["essay_id"] for t in s["essay_trends"]]
+
+
+@pytest.mark.anyio
+async def test_an_old_review_without_its_text_uses_the_essays_words(client, monkeypatch, fresh_db):
+    essay_id = await essay(client, monkeypatch, 10, n_errors=1)
+    with sqlite3.connect(fresh_db) as con:
+        con.execute("UPDATE essays SET review_json = json_remove(review_json, '$.original_text') WHERE id = ?", (essay_id,))
+    assert (await client.get("/api/stats")).json()["essay_trends"][0]["error_density"] == 2.0
+
+
+@pytest.mark.anyio
+async def test_mistake_examples_carry_the_whole_corrected_sentence(client, monkeypatch):
+    content = "I loves the pets and he like cats. A fragment with teh error"
+    cands = [{"sentence": n, "original_phrase": o, "suggested_phrase": s, "tier": "accuracy", "category": "Grammar",
+              "subcategory": "수일치", "explanation": "x"}
+             for n, o, s in [(1, "I loves", "I love"), (1, "he like", "he likes"), (2, "teh", "the")]]
+    monkeypatch.setattr(gemini_service, "_client", Router(detect={"suggestions": cands}, verify=accept_all(3)))
+    e = (await client.post("/api/essays", json={"prompt": "Topic?", "essay_type": "free"})).json()
+    await client.patch(f"/api/essays/{e['id']}", json={"content": content})
+    assert (await client.post("/api/review", json={"essay_id": e["id"], "content": content})).status_code == 200
+    await client.patch(f"/api/essays/{e['id']}", json={"content": "Another text by now."})
+    [top] = (await client.get("/api/stats")).json()["top_subcategories"]
+    whole = "I love the pets and he likes cats."
+    assert {x["original"]: x["sentence"] for x in top["examples"]} == {
+        "I loves": whole, "he like": whole, "teh": ""}      # not a complete sentence: nothing to put on a card

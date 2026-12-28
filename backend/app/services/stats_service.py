@@ -3,6 +3,7 @@ import difflib
 import json
 import re
 from collections import defaultdict
+from types import SimpleNamespace
 from typing import Dict, List, Optional
 
 import aiosqlite
@@ -13,6 +14,7 @@ from app.schemas.stats import (
 )
 from app.services.essay_service import current_streak
 from app.services.grammar_metrics import grammar_metrics
+from app.services.text_utils import corrected_sentence
 
 
 def _avg(xs: List[float], digits: int = 2) -> float:
@@ -56,24 +58,46 @@ def essay_numbers(essays) -> Dict[str, int]:
     return numbers
 
 
-def _writing_trends(essays, tier_counts, numbers: Dict[str, int]) -> List[WritingTrendItem]:
+def _readable_review(review_json: Optional[str]) -> Optional[dict]:
+    """The stored review, or None when there is none or it is damaged: one bad row must not stop the statistics."""
+    try:
+        review = json.loads(review_json) if review_json else None
+    except ValueError:
+        return None
+    if not isinstance(review, dict):
+        return None
+    suggestions = review.get("suggestions")
+    text = review.get("original_text")
+    return {**review,
+            "suggestions": [s for s in suggestions if isinstance(s, dict)] if isinstance(suggestions, list) else [],
+            "original_text": text if isinstance(text, str) else ""}
+
+
+def _reviewed_words(review: dict, essay) -> int:
+    """Words of the text the corrections were counted in. The essay may have grown since its review, so its own
+    word count would make the errors look rarer; old reviews without their text fall back to it."""
+    return len(review["original_text"].split()) or essay["word_count"]
+
+
+def _writing_trends(essays, tier_counts, numbers: Dict[str, int], reviews: Dict[str, dict]) -> List[WritingTrendItem]:
     items: List[WritingTrendItem] = []
     baseline: List[WritingTrendItem] = []  # non-revision essays only
     for e in essays:
         words, seconds = e["word_count"] or 0, e["writing_seconds"] or 0
-        if not e["review_json"] or words == 0 or seconds < MIN_WRITING_SECONDS:
+        if e["id"] not in reviews or words == 0 or seconds < MIN_WRITING_SECONDS:
             continue
+        reviewed_words = _reviewed_words(reviews[e["id"]], e)
         tiers = tier_counts[e["id"]]
         minutes = seconds / 60
-        wpm = words / minutes
-        acc = tiers.get("accuracy", 0) * 100 / words
+        wpm = words / minutes  # current words: the time also covers what was typed after the review
+        acc = tiers.get("accuracy", 0) * 100 / reviewed_words
         recent = baseline[-BASELINE_ESSAYS:]
         base_wpm = sum(b.wpm for b in recent) / len(recent) if recent else None
         base_acc = sum(b.accuracy_density for b in recent) / len(recent) if recent else None
         item = WritingTrendItem(
             essay_id=e["id"], number=numbers[e["id"]], date=e["date"], essay_type=e["essay_type"],
             is_revision=bool(e["revision_of"]), word_count=words, minutes=round(minutes, 1), wpm=round(wpm, 2),
-            error_density=round(sum(tiers.values()) * 100 / words, 2), accuracy_density=round(acc, 2),
+            error_density=round(sum(tiers.values()) * 100 / reviewed_words, 2), accuracy_density=round(acc, 2),
             signal=writing_signal(base_wpm, base_acc, wpm, acc),
         )
         items.append(item)
@@ -92,8 +116,18 @@ class StatsService:
             db.row_factory = aiosqlite.Row
             essays = await (await db.execute("SELECT * FROM essays ORDER BY created_at")).fetchall()
             sugs = await (await db.execute(
-                "SELECT essay_id, category, subcategory, tier, original_phrase, suggested_phrase, explanation "
+                "SELECT essay_id, category, subcategory, tier, original_phrase, suggested_phrase, explanation, "
+                "start_idx, end_idx "
                 "FROM essay_suggestions WHERE essay_id IN (SELECT id FROM essays)")).fetchall()
+
+        reviews = {e["id"]: r for e in essays if (r := _readable_review(e["review_json"])) is not None}
+        by_essay: Dict[str, List[SimpleNamespace]] = defaultdict(list)
+        for s in sugs:
+            by_essay[s["essay_id"]].append(SimpleNamespace(**dict(s)))
+
+        def sentence_of(s) -> str:
+            text = reviews.get(s["essay_id"], {}).get("original_text") or ""
+            return corrected_sentence(text, by_essay[s["essay_id"]], s["start_idx"], s["end_idx"]) or ""
 
         tier_counts: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
         category_counts: Dict[str, int] = defaultdict(int)
@@ -106,7 +140,7 @@ class StatsService:
             entry["count"] += 1
             if len(entry["examples"]) < 3:
                 entry["examples"].append({"original": s["original_phrase"], "suggested": s["suggested_phrase"],
-                                          "explanation": s["explanation"]})
+                                          "explanation": s["explanation"], "sentence": sentence_of(s)})
         top_subcategories = [
             MistakeSample(category=v["category"], subcategory=k, count=v["count"], examples=v["examples"])
             for k, v in sorted(subcats.items(), key=lambda kv: kv[1]["count"], reverse=True)[:6]
@@ -127,11 +161,11 @@ class StatsService:
             act.word_count += words
             total_words += words
 
-            if not e["review_json"]:
+            review = reviews.get(e["id"])
+            if review is None:
                 continue
-            review = json.loads(e["review_json"])
-            original = review.get("original_text") or e["content"]
-            metrics = grammar_metrics(original, review.get("suggestions") or [])
+            original = review["original_text"] or e["content"]
+            metrics = grammar_metrics(original, review["suggestions"])
             act.reviewed = True
             if act.best_errors_per_100 is None or metrics.errors_per_100 < act.best_errors_per_100:
                 act.best_errors_per_100 = metrics.errors_per_100
@@ -139,15 +173,16 @@ class StatsService:
             total_sentences += sents
             t = tier_counts[e["id"]]
             err = sum(t.values())
+            reviewed_words = _reviewed_words(review, e)
             orig_w, corr_w = original.lower().split(), (review.get("corrected_text") or "").lower().split()
             nci = difflib.SequenceMatcher(None, orig_w, corr_w).ratio() * 100 if orig_w and corr_w else 0.0
             essay_trends.append(EssayTrendItem(
                 essay_id=e["id"], number=numbers[e["id"]], date=date, essay_type=e["essay_type"],
                 word_count=words, sentence_count=sents, error_count=err,
-                error_density=round(err / words * 100, 2),
-                accuracy_density=round(t.get("accuracy", 0) / words * 100, 2),
-                idiom_density=round(t.get("idiom", 0) / words * 100, 2),
-                style_density=round(t.get("style", 0) / words * 100, 2),
+                error_density=round(err / reviewed_words * 100, 2),
+                accuracy_density=round(t.get("accuracy", 0) / reviewed_words * 100, 2),
+                idiom_density=round(t.get("idiom", 0) / reviewed_words * 100, 2),
+                style_density=round(t.get("style", 0) / reviewed_words * 100, 2),
                 nci=round(nci, 1),
                 clean_sentence_pct=metrics.clean_sentence_pct,
             ))
@@ -170,7 +205,7 @@ class StatsService:
             top_subcategories=top_subcategories,
             daily_activity=activity,
             essay_trends=essay_trends,
-            writing_trends=_writing_trends(essays, tier_counts, numbers),
+            writing_trends=_writing_trends(essays, tier_counts, numbers, reviews),
         )
 
 
