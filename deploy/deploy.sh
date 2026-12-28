@@ -5,7 +5,8 @@
 #
 # - 커밋된 상태만 배포한다. git 추적 파일 + frontend/dist만 보내고, data/와 .env는 보내지 않는다
 #   (data/는 서버가 원본). 서버에서 파일을 지우지 않는다.
-# - venv가 없거나 requirements가 바뀌면 설치하고, deploy/*.service가 바뀌면 다시 등록한다.
+# - venv가 없거나 requirements가 바뀌면 설치하고, deploy/*.service가 바뀌면 다시 등록한다. 기준은 마지막으로
+#   성공한 설치·등록 때의 md5(서버의 .installed_*.md5)라서, 중간에 실패하면 다음 배포가 다시 한다.
 # - Mac에서는 http://localhost:8020 (com.jinwoo.anki-tunnel 터널)로 연다.
 set -euo pipefail
 
@@ -39,22 +40,24 @@ if [[ $DRY == 1 ]]; then
   exit 0
 fi
 
-sums() { ssh "$HOST" "cd $REMOTE 2>/dev/null && md5sum $1 2>/dev/null" </dev/null || true; }
-REQ_BEFORE=$(sums "backend/requirements.txt gec/requirements.txt")
-UNITS_BEFORE=$(sums "deploy/*.service")
+REQS="backend/requirements.txt gec/requirements.txt"
+UNITS="deploy/*.service"
+# done_for FILES MARKER: 지금 파일들로 이미 설치·등록했는지 / mark FILES MARKER: 성공한 뒤에만 이어 붙이는 기록 명령
+done_for() { ssh "$HOST" "cd $REMOTE && md5sum $1 | cmp -s - $2" </dev/null; }
+mark() { echo "cd $REMOTE && md5sum $1 > $2"; }
 
 echo "== 전송"
 rsync -az --files-from="$LIST" ./ "$HOST:$REMOTE/"
 
-if [[ "$REQ_BEFORE" != "$(sums "backend/requirements.txt gec/requirements.txt")" ]] \
+if ! done_for "$REQS" .installed_requirements.md5 \
    || ! ssh "$HOST" "test -x $REMOTE/backend/.venv/bin/uvicorn -a -x $REMOTE/gec/.venv/bin/python" </dev/null; then
   echo "== 패키지 설치 (처음이면 torch 때문에 몇 분 걸림)"
-  ssh "$HOST" "export PATH=\$HOME/.local/bin:\$PATH && cd $REMOTE/backend && { test -d .venv || uv venv -q --python 3.12 .venv; } && uv pip install -q --python .venv/bin/python -r requirements.txt && cd ../gec && { test -x .venv/bin/python && uv pip install -q --python .venv/bin/python -r requirements.txt || bash setup.sh; }" </dev/null
+  ssh "$HOST" "export PATH=\$HOME/.local/bin:\$PATH && cd $REMOTE/backend && { test -d .venv || uv venv -q --python 3.12 .venv; } && uv pip install -q --python .venv/bin/python -r requirements.txt && cd ../gec && { test -x .venv/bin/python && uv pip install -q --python .venv/bin/python -r requirements.txt || bash setup.sh; } && $(mark "$REQS" .installed_requirements.md5)" </dev/null
 fi
 
-if [[ "$UNITS_BEFORE" != "$(sums "deploy/*.service")" ]]; then
+if ! done_for "$UNITS" .installed_units.md5; then
   echo "== 서비스 파일 바뀜 → 등록"
-  ssh "$HOST" "cd $REMOTE/deploy && sudo install -m644 *.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable -q diary diary-gec" </dev/null
+  ssh "$HOST" "cd $REMOTE/deploy && sudo install -m644 *.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable -q diary diary-gec && $(mark "$UNITS" .installed_units.md5)" </dev/null
 fi
 
 echo "== 재시작"

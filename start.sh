@@ -7,9 +7,13 @@ echo "=================================================="
 echo "      ✍️ Daily English Essay (AI 첨삭 & Anki)      "
 echo "=================================================="
 
-# Kill any existing processes on ports 8000 and 5173
-lsof -ti :8000 | xargs kill -9 2>/dev/null
-lsof -ti :5173 | xargs kill -9 2>/dev/null
+# Stop a server still listening on a port. LISTEN only: without it lsof also names every program connected
+# to the port, such as the browser. A reloading server is two processes and both are listed.
+stop_port() {
+    lsof -ti "tcp:$1" -sTCP:LISTEN | xargs kill -9 2>/dev/null
+}
+stop_port 8000
+stop_port 5173
 
 # Activate Python Virtualenv and start Backend
 echo "🚀 1. 백엔드(FastAPI) 서버 구동 중... (http://localhost:8000)"
@@ -20,7 +24,7 @@ BACKEND_PID=$!
 # Second error detector (GECToR). Optional: set up once with gec/setup.sh; without it reviews run as before.
 GEC_PID=""
 if [ -x "$DIR/gec/.venv/bin/python" ]; then
-    lsof -ti :8010 | xargs kill -9 2>/dev/null
+    stop_port 8010
     echo "🔎 GECToR 문법 탐지 서버 구동 중... (http://127.0.0.1:8010)"
     "$DIR/gec/.venv/bin/python" "$DIR/gec/server.py" &
     GEC_PID=$!
